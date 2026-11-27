@@ -1,0 +1,16 @@
+# Optional NVIDIA GPU override (needs the NVIDIA Container Toolkit / Docker Desktop WSL2 GPU support):
+#
+#   TORCH_INDEX_URL=https://download.pytorch.org/whl/cu124 \
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
+
+services:
+  backend:
+    environment:
+      TACTIVISION_DEVICE: cuda:0
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

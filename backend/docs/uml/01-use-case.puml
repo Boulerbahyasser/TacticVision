@@ -1,0 +1,63 @@
+@startuml UseCase
+title TactiVision AI - Use Case Diagram
+left to right direction
+skinparam packageStyle rectangle
+
+actor "Visitor" as Visitor
+actor "Analyst / Coach" as User
+actor "Administrator" as Admin
+actor "Analysis Worker\n(background job)" as Worker <<system>>
+
+Visitor <|-- User
+User <|-- Admin
+
+rectangle "TactiVision AI" {
+  usecase "View simulated demo" as UC_Demo
+  usecase "Create account" as UC_Register
+  usecase "Sign in / sign out" as UC_Login
+  usecase "Authenticate\n(session cookie)" as UC_Auth
+  usecase "See all users' videos" as UC_AllVideos
+  usecase "Upload match video" as UC_Upload
+  usecase "Validate & transcode video" as UC_Validate
+  usecase "List / delete videos" as UC_Manage
+  usecase "Select clip & parameters" as UC_Clip
+  usecase "Calibrate pitch\n(>= 4 landmark clicks)" as UC_Calib
+  usecase "Start analysis" as UC_Process
+  usecase "Follow job progress" as UC_Status
+  usecase "Cancel analysis" as UC_Cancel
+  usecase "Explore synchronized\nvideo + tactical board" as UC_Workspace
+  usecase "Inspect player" as UC_Inspect
+  usecase "Correct player team" as UC_Correct
+  usecase "View team metrics\n(shape, lines, formation)" as UC_Metrics
+  usecase "Export data\n(JSON / CSV / PNG)" as UC_Export
+  usecase "Run CV pipeline\n(detect, track, classify, project)" as UC_Pipeline
+}
+
+Visitor --> UC_Demo
+Visitor --> UC_Register
+Visitor --> UC_Login
+Admin --> UC_AllVideos
+UC_Upload ..> UC_Auth : <<include>>
+UC_Manage ..> UC_Auth : <<include>>
+UC_Process ..> UC_Auth : <<include>>
+UC_Workspace ..> UC_Auth : <<include>>
+User --> UC_Upload
+User --> UC_Manage
+User --> UC_Clip
+User --> UC_Calib
+User --> UC_Process
+User --> UC_Status
+User --> UC_Cancel
+User --> UC_Workspace
+
+UC_Upload ..> UC_Validate : <<include>>
+UC_Process ..> UC_Calib : <<include>>
+UC_Process ..> UC_Clip : <<include>>
+UC_Inspect ..> UC_Workspace : <<extend>>
+UC_Correct ..> UC_Workspace : <<extend>>
+UC_Metrics ..> UC_Workspace : <<extend>>
+UC_Export ..> UC_Workspace : <<extend>>
+
+Worker --> UC_Pipeline
+UC_Process ..> UC_Pipeline : <<trigger>>
+@enduml

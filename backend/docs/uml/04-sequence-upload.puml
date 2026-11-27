@@ -1,0 +1,45 @@
+@startuml SequenceUpload
+title TactiVision AI - Upload & Calibration
+autonumber
+
+actor User
+participant "Frontend\n(Next.js)" as FE
+participant "API\n(FastAPI)" as API
+participant "Media\n(OpenCV / FFmpeg)" as Media
+participant "VideoStore" as Store
+database "storage/videos/<id>" as Disk
+
+== Upload ==
+User -> FE : choose file (MP4/MOV/WebM)
+FE -> API : POST /api/videos/upload (file, title)\n+ session cookie
+API -> API : check session (current user)
+API -> API : validate extension, MIME, size
+API -> Store : save source file
+Store -> Disk : source.mp4
+API -> Media : probe(source)
+Media --> API : VideoMetadata
+alt not browser-playable H.264
+  API -> Media : make_playable(source -> video.mp4)
+end
+API -> Media : write_thumbnail()
+API -> Store : create(VideoRecord, owner = current user)
+Store -> Store : INSERT videos + analysis_jobs (PostgreSQL)
+API --> FE : VideoRecord
+FE --> User : show clip & calibration step
+
+== Calibration ==
+loop for each landmark (>= 4)
+  User -> FE : click landmark on mini-pitch
+  User -> FE : click same point in frame
+end
+FE -> API : POST /api/videos/{id}/calibration\n{timestamp, points[]}
+API -> API : fit homography (RANSAC) + validate
+alt fit OK
+  API -> Store : append CalibrationAnchor
+  API --> FE : VideoRecord (reprojection error)
+  FE --> User : draw fitted pitch lines over frame
+else fit rejected
+  API --> FE : calibration error
+  FE --> User : ask for better points
+end
+@enduml

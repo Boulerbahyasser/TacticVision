@@ -1,0 +1,151 @@
+@startuml ClassBackend
+title TactiVision AI - Backend Service & Vision Classes
+skinparam classAttributeIconSize 0
+
+package "api" {
+  class AuthRouter <<FastAPI router>> {
+    + register(email, password, full_name)
+    + login(email, password)
+    + logout()
+    + me()
+  }
+  class Deps <<module>> {
+    + current_user(request) : User
+  }
+  class VideosRouter <<FastAPI router>> {
+    + upload(file, title)
+    + list()
+    + get(id)
+    + delete(id)
+    + stream(id)
+    + add_calibration(id, req)
+    + process(id, req)
+    + cancel(id)
+    + status(id)
+    + tactical_data(id)
+    + update_track_team(id, track_id, team)
+  }
+}
+
+package "db" {
+  class Database {
+    + engine
+    + Session
+    + create_all()
+  }
+  class "ORM tables" as Orm <<SQLAlchemy>> {
+    User, Video, AnalysisJob,
+    CalibrationAnchor, CalibrationPoint,
+    TeamOverride
+  }
+}
+
+package "services" {
+  class AuthService {
+    + register(email, password, name) : User
+    + authenticate(email, password) : User
+    + issue_token(user) : str
+    + user_from_token(token) : User
+  }
+  class VideoStore {
+    + create(rec, owner_id)
+    + save(rec)
+    + get(id) : VideoRecord
+    + owner_id(id) : int
+    + list(owner_id) : VideoRecord[]
+    + update(id, fn)
+    + delete(id)
+    + write_artifact(id, name, payload)
+    + read_artifact(id, name)
+    + overrides(id) : dict
+    + set_override(id, track_id, team)
+    + clear_overrides(id)
+  }
+  class JobManager {
+    - worker : single thread
+    + recover()
+    + submit(id, req) : VideoRecord
+    + cancel(id)
+  }
+  class Media <<module>> {
+    + probe(path) : VideoMetadata
+    + make_playable(src, dst, meta)
+    + write_thumbnail(path, dst, t)
+  }
+  class Analysis <<module>> {
+    + make_runner(store, settings)
+    + load_tactical(store, id) : TacticalData
+  }
+  class Tactics <<module>> {
+    + summarize() : AnalysisSummary
+  }
+}
+
+package "vision" {
+  class AnalysisPipeline {
+    + run(video, options, anchors, progress, cancel)
+  }
+  interface Detector {
+    + detect(frame) : Detection[]
+  }
+  class YoloDetector
+  class ByteTrackTracker {
+    + update(detections) : TrackedObject[]
+  }
+  class BallTracker {
+    + update(detections) : Detection
+  }
+  class TeamClassifier {
+    + observe(track_id, frame, bbox, cls)
+    + fit() : TeamAssignment[]
+  }
+  class CameraMotionEstimator {
+    + reset()
+    + update(frame, boxes) : MotionEstimate
+  }
+  class LineRefiner {
+    + refine(mask, H, size) : Refinement
+  }
+  class KeypointCalibrator {
+    + calibrate(frame) : HomographyFit
+  }
+  class Homography <<module>> {
+    + fit_image_to_pitch(img, pitch) : HomographyFit
+    + validate_homography(H)
+  }
+  class Propagation <<module>> {
+    + propagate_calibration() : FrameCalibration[]
+  }
+  class Projector <<module>> {
+    + foot_point(bbox)
+    + project_foot_points(H, feet)
+  }
+}
+
+AuthRouter --> AuthService
+VideosRouter ..> Deps : every route
+Deps --> AuthService
+AuthService --> Database
+VideoStore --> Database
+Database --> Orm
+VideosRouter --> VideoStore
+VideosRouter --> JobManager
+VideosRouter --> Media
+VideosRouter --> Analysis
+JobManager --> VideoStore
+JobManager ..> Analysis : runs job via runner
+Analysis --> AnalysisPipeline
+Analysis --> VideoStore
+AnalysisPipeline --> Detector
+Detector <|.. YoloDetector
+AnalysisPipeline --> ByteTrackTracker
+AnalysisPipeline --> BallTracker
+AnalysisPipeline --> TeamClassifier
+AnalysisPipeline --> CameraMotionEstimator
+AnalysisPipeline --> LineRefiner
+AnalysisPipeline ..> KeypointCalibrator : optional
+AnalysisPipeline --> Propagation
+AnalysisPipeline --> Homography
+AnalysisPipeline --> Projector
+AnalysisPipeline --> Tactics
+@enduml

@@ -1,0 +1,45 @@
+@startuml Deployment
+title TactiVision AI - Deployment Diagram (Docker Compose)
+
+node "User machine" {
+  node "Web browser" as Browser {
+    artifact "Next.js client bundle" as Bundle
+  }
+}
+
+node "Docker host" as Host {
+  node "frontend container\nnode:22-alpine" as FeC {
+    component "Next.js standalone server\n:3000" as NextSrv
+  }
+
+  node "backend container\npython:3.12-slim" as BeC {
+    component "Uvicorn + FastAPI\n:8000" as Api
+    component "Worker thread\n(JobManager)" as Worker
+    artifact "yolo11n.pt" as Model
+    artifact "FFmpeg" as Ffmpeg
+  }
+
+  node "db container\npostgres:17-alpine" as DbC {
+    database "tactivision\n:5432 (internal only)" as Pg
+  }
+
+  folder "volume: media-data\n/data/videos/<id>" as Media {
+    file "source.*, video.mp4, thumb.jpg" as F1
+    file "tactical.json, tracking.json" as F2
+  }
+  folder "volume: db-data" as DbData
+  folder "bind: ./models (read-only)" as Models
+}
+
+Browser --> NextSrv : HTTP :3000 (pages)
+Browser --> Api : HTTP :8000 REST / Range streaming\n(session cookie)
+Api --> Worker
+Worker --> Model
+Api --> Ffmpeg
+Api --> Pg : SQL (psycopg)
+Worker --> Pg
+Api --> Media
+Worker --> Media
+Pg --> DbData
+Worker ..> Models : optional custom weights
+@enduml

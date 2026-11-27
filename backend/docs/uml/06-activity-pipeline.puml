@@ -1,0 +1,39 @@
+@startuml ActivityPipeline
+title TactiVision AI - Computer Vision Pipeline (Activity)
+
+start
+:Open browser-playable video (OpenCV);
+:Seek to clip start;
+repeat
+  :Read frame (every Nth = stride);
+  if (cancel requested?) then (yes)
+    :Raise PipelineCancelled;
+    stop
+  endif
+  :Detect players & ball (YOLO);
+  :Track players (ByteTrack)\nTrack ball (motion gating);
+  :Collect jersey colour features per track;
+  :Estimate camera motion\n(optical flow, people masked);
+  :Detect white pitch-line mask;
+  :Report progress;
+repeat while (frames left in clip?) is (yes)
+-> no;
+
+:Fit team classifier (k-means, k = 2);
+:Apply detector referee classes;
+
+:Seed homographies from manual anchors\n(or keypoint model if available);
+:Propagate calibration frame to frame;
+:Refine with pitch-line ICP when well-constrained;
+if (motion lost / implausible / drift too large?) then (yes)
+  :Mark frame uncalibrated;
+else (no)
+  :Keep homography;
+endif
+
+:Project foot points to pitch (metres);
+:Reject points > 4 m outside the pitch;
+:Compute tactics summary\n(distance, width/depth, formation...);
+:Write tracking.json and tactical.json;
+stop
+@enduml

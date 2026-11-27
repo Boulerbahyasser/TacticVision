@@ -1,0 +1,185 @@
+@startuml ClassDomain
+title TactiVision AI - Domain Class Diagram (data contract)
+hide empty methods
+skinparam classAttributeIconSize 0
+
+enum VideoStatus {
+  uploaded
+  queued
+  processing
+  completed
+  failed
+}
+enum TeamId {
+  A
+  B
+  referee
+  unknown
+}
+enum PlayerRole {
+  player
+  goalkeeper
+  referee
+  unknown
+}
+enum CalibrationSource {
+  manual
+  propagated
+  keypoint_model
+  synthetic
+  none
+}
+
+package "Accounts" {
+  class User {
+    id : int
+    email : str
+    full_name : str
+    password_hash : str
+    role : user | admin
+    is_active : bool
+    created_at : datetime
+  }
+}
+
+package "Video management" {
+  class VideoRecord {
+    id : str
+    title : str
+    original_filename : str
+    created_at : str
+    has_thumbnail : bool
+    has_tactical_data : bool
+  }
+  class VideoMetadata {
+    width : int
+    height : int
+    fps : float
+    frame_count : int
+    duration : float
+    codec : str
+    size_bytes : int
+  }
+  class JobInfo {
+    status : VideoStatus
+    progress : float
+    stage : str
+    message : str
+    error : str
+    started_at : str
+    finished_at : str
+  }
+  class ClipRange {
+    start : float
+    end : float
+  }
+  class CalibrationAnchor {
+    timestamp : float
+    reprojection_error_m : float
+  }
+  class CalibrationPoint {
+    image : (float, float)
+    pitch : (float, float)
+    label : str
+  }
+  class ProcessRequest {
+    start : float
+    end : float
+    stride : int
+    detection_confidence : float
+  }
+}
+
+package "Tactical data (schema 1.1)" {
+  class TacticalData {
+    schema_version : str
+    video_id : str
+    source : demo | analysis
+    fps : float
+    frame_interval : float
+    duration : float
+    pipeline : dict
+  }
+  class PitchSpec {
+    length : float = 105
+    width : float = 68
+    units : m
+  }
+  class TeamInfo {
+    name : str
+    color : str
+  }
+  class TrackSummary {
+    track_id : int
+    team : TeamId
+    role : PlayerRole
+    team_confidence : float
+    first_seen : float
+    last_seen : float
+    frames_observed : int
+    distance_m : float
+    manual_override : bool
+  }
+  class FrameData {
+    frame_index : int
+    timestamp : float
+    calibration_valid : bool
+    calibration_source : CalibrationSource
+    calibration_error : float
+  }
+  class PlayerObservation {
+    track_id : int
+    team : TeamId
+    role : PlayerRole
+    bbox : (x1, y1, x2, y2)
+    foot_point : (x, y)
+    confidence : float
+    observed : bool
+  }
+  class BallObservation {
+    bbox : (x1, y1, x2, y2)
+    confidence : float
+    observed : bool
+    assumes_ground_contact : bool
+  }
+  class PitchPosition {
+    x : float
+    y : float
+  }
+  class AnalysisSummary {
+    frames_total : int
+    frames_calibrated : int
+    mean_visible_players : float
+    tracks_total : int
+    team_counts : dict
+    notes : list<str>
+  }
+}
+
+User "1" -- "0..*" VideoRecord : owns >
+VideoRecord *-- "1" VideoMetadata : metadata
+VideoRecord *-- "1" JobInfo : job
+VideoRecord *-- "0..1" ClipRange : clip
+VideoRecord *-- "0..*" CalibrationAnchor : calibration
+CalibrationAnchor *-- "4..64" CalibrationPoint : points
+JobInfo --> VideoStatus
+ProcessRequest ..> VideoRecord : starts analysis of
+
+VideoRecord "1" -- "0..1" TacticalData : produces >
+
+TacticalData *-- "1" PitchSpec : pitch
+TacticalData *-- "2" TeamInfo : teams (A, B)
+TacticalData *-- "1" ClipRange : clip
+TacticalData *-- "0..*" TrackSummary : tracks
+TacticalData *-- "0..*" FrameData : frames
+TacticalData *-- "1" AnalysisSummary : summary
+
+FrameData *-- "0..*" PlayerObservation : players
+FrameData *-- "0..1" BallObservation : ball
+PlayerObservation o-- "0..1" PitchPosition : pitch_position
+BallObservation o-- "0..1" PitchPosition : pitch_position
+PlayerObservation ..> TrackSummary : track_id
+FrameData --> CalibrationSource
+PlayerObservation --> TeamId
+PlayerObservation --> PlayerRole
+@enduml

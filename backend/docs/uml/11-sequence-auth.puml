@@ -1,0 +1,56 @@
+@startuml SequenceAuth
+title TactiVision AI - Authentication (register / sign in / protected request)
+autonumber
+
+actor User
+participant "Frontend\n(AuthProvider)" as FE
+participant "API\n/api/auth" as Auth
+participant "AuthService" as Svc
+database "PostgreSQL" as DB
+participant "API\n/api/videos" as Videos
+
+== Register or sign in ==
+User -> FE : email + password
+alt new account
+  FE -> Auth : POST /register {email, password, full_name}
+  Auth -> Svc : register()
+  Svc -> DB : email unique?
+  Svc -> Svc : bcrypt hash (first user = admin)
+  Svc -> DB : INSERT users
+else existing account
+  FE -> Auth : POST /login {email, password}
+  Auth -> Svc : authenticate()
+  Svc -> DB : SELECT user by email
+  Svc -> Svc : bcrypt verify
+  alt wrong email or password
+    Auth --> FE : 401 "Invalid email or password."
+  end
+end
+Svc -> Svc : sign JWT {sub = user id, exp}
+Auth --> FE : user + Set-Cookie: tv_session\n(httpOnly, SameSite=Lax)
+FE --> User : redirect to ?next page (dashboard)
+
+== Protected request ==
+FE -> Videos : GET /api/videos (cookie sent automatically)
+Videos -> Svc : current_user(token)
+Svc -> Svc : verify signature + expiry
+Svc -> DB : SELECT user (active?)
+alt valid session
+  Videos -> DB : SELECT videos WHERE owner_id = user.id\n(admins: all)
+  Videos --> FE : 200 videos
+else missing / expired / forged
+  Videos --> FE : 401
+  FE -> FE : AuthProvider -> signed-out
+  FE --> User : redirect to /login?next=...
+end
+
+note over FE, Videos
+  <video src=/stream> and <img src=/thumbnail> carry the same cookie,
+  so media is protected too. Another user's video answers 404.
+end note
+
+== Sign out ==
+User -> FE : Sign out
+FE -> Auth : POST /logout
+Auth --> FE : 204 + cookie cleared
+@enduml

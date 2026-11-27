@@ -1,0 +1,23 @@
+@startuml StateJob
+title TactiVision AI - Video / Job Lifecycle
+
+[*] --> uploaded : upload validated
+uploaded --> uploaded : add / clear calibration anchor
+uploaded --> queued : POST /process
+completed --> queued : re-process
+failed --> queued : retry
+
+queued --> processing : worker picks job
+processing --> processing : progress / stage update
+processing --> completed : tactical data written
+processing --> failed : error / cancelled
+queued --> failed : cancelled
+processing --> failed : server restart (recover)
+
+completed : has_tactical_data = true
+failed : job.error is set
+
+uploaded --> [*] : DELETE
+completed --> [*] : DELETE
+failed --> [*] : DELETE
+@enduml

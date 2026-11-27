@@ -1,0 +1,70 @@
+# TactiVision AI — full stack
+#
+#   cp .env.example .env        # then set POSTGRES_PASSWORD and TACTIVISION_SECRET_KEY
+#   docker compose up --build
+#
+# Frontend: http://localhost:3000   API: http://localhost:8000 (docs at /docs)
+# Open the app as "localhost" (not 127.0.0.1): the session cookie belongs to that host name.
+
+name: tactivision
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tactivision
+      POSTGRES_USER: tactivision
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tactivision}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tactivision -d tactivision"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # not published to the host; uncomment to connect with psql / pgAdmin
+    # ports: ["5432:5432"]
+
+  backend:
+    build:
+      context: ./backend
+      args:
+        TORCH_INDEX_URL: ${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cpu}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TACTIVISION_DATABASE_URL: postgresql+psycopg://tactivision:${POSTGRES_PASSWORD:-tactivision}@db:5432/tactivision
+      TACTIVISION_SECRET_KEY: ${TACTIVISION_SECRET_KEY:-}
+      TACTIVISION_CORS_ORIGINS: ${FRONTEND_URL:-http://localhost:3000}
+      TACTIVISION_COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      TACTIVISION_ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
+      TACTIVISION_DEVICE: ${TACTIVISION_DEVICE:-auto}
+      TACTIVISION_DETECTOR_MODEL: ${TACTIVISION_DETECTOR_MODEL:-yolo11n.pt}
+      TACTIVISION_DETECTOR_IMGSZ: ${TACTIVISION_DETECTOR_IMGSZ:-960}
+      TACTIVISION_MAX_UPLOAD_MB: ${TACTIVISION_MAX_UPLOAD_MB:-500}
+    volumes:
+      - media-data:/data # uploaded videos, thumbnails, analysis JSON (+ .secret_key if not set above)
+      # custom detector weights: put them in ./models and set TACTIVISION_DETECTOR_MODEL=/models/best.pt
+      - ./models:/models:ro
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # the API address as the *browser* reaches it
+        NEXT_PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+
+volumes:
+  db-data:
+  media-data:

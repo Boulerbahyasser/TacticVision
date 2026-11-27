@@ -1,0 +1,88 @@
+@startuml ERD
+title TactiVision AI - Database Schema (PostgreSQL)
+hide circle
+skinparam linetype ortho
+
+entity "users" as users {
+  * id : integer <<PK>>
+  --
+  * email : varchar(254) <<unique>>
+  full_name : varchar(120)
+  * password_hash : varchar(100)
+  * role : varchar(16)  -- user | admin
+  * is_active : boolean
+  * created_at : timestamptz
+}
+
+entity "videos" as videos {
+  * id : varchar(64) <<PK>>
+  --
+  * owner_id : integer <<FK>>
+  * title : varchar(120)
+  * original_filename : varchar(200)
+  * created_at : timestamptz
+  * width : integer
+  * height : integer
+  * fps : float
+  * frame_count : integer
+  * duration : float
+  codec : varchar(32)
+  * size_bytes : integer
+  clip_start : float
+  clip_end : float
+  * has_thumbnail : boolean
+  * has_tactical_data : boolean
+}
+
+entity "analysis_jobs" as jobs {
+  * video_id : varchar(64) <<PK, FK>>
+  --
+  * status : varchar(16)  -- uploaded | queued | processing | completed | failed
+  * progress : float
+  stage : varchar(120)
+  message : varchar(500)
+  error : varchar(500)
+  started_at : varchar(40)
+  finished_at : varchar(40)
+}
+
+entity "calibration_anchors" as anchors {
+  * id : integer <<PK>>
+  --
+  * video_id : varchar(64) <<FK>>
+  * timestamp : float
+  reprojection_error_m : float
+}
+
+entity "calibration_points" as points {
+  * id : integer <<PK>>
+  --
+  * anchor_id : integer <<FK>>
+  * position : integer
+  * image_x : float
+  * image_y : float
+  * pitch_x : float
+  * pitch_y : float
+  label : varchar(64)
+}
+
+entity "team_overrides" as overrides {
+  * video_id : varchar(64) <<PK, FK>>
+  * track_id : integer <<PK>>
+  --
+  * team : varchar(16)  -- A | B | referee | unknown
+}
+
+users ||--o{ videos : owns
+videos ||--|| jobs : has
+videos ||--o{ anchors : calibrated by
+anchors ||--|{ points : "4..64"
+videos ||--o{ overrides : corrected by
+
+note bottom of videos
+  Large files stay on disk, not in the database:
+  /data/videos/<id>/ source.*, video.mp4, thumb.jpg,
+  tactical.json (TacticalData), tracking.json
+  All child rows are deleted ON DELETE CASCADE.
+end note
+@enduml

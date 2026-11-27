@@ -1,0 +1,72 @@
+@startuml Component
+title TactiVision AI - Component Diagram
+
+actor User
+
+node "Browser" {
+  package "Frontend (Next.js, TypeScript)" {
+    [Pages\nlanding / login / register /\ndashboard / upload / analysis] as Pages
+    [AuthProvider + RequireAuth] as AuthUI
+    [Calibration editor] as CalibUI
+    [Workspace\nvideo panel, tactical pitch,\ntimeline, sidebar] as Workspace
+    [SyncEngine + FrameBus] as Sync
+    [Lib\nsampling, homography, tactics] as Lib
+    [API client\n(credentials: include)] as Client
+  }
+}
+
+node "Server" {
+  package "Backend (FastAPI)" {
+    [Auth API\n/api/auth] as AuthAPI
+    [Videos REST API\n/api/videos] as RestAPI
+    [AuthService\n(bcrypt, JWT)] as AuthSvc
+    [JobManager] as Jobs
+    [Media service\n(probe, transcode, thumbnail)] as Media
+    [VideoStore] as Store
+    [Tactics summary] as Tactics
+    package "Vision" {
+      [AnalysisPipeline] as Pipe
+      [Detection (YOLO)] as Det
+      [Tracking (ByteTrack)] as Track
+      [Team classification] as Teams
+      [Calibration\n(homography, motion, lines)] as Calib
+      [Projection] as Proj
+    }
+  }
+  database "PostgreSQL\nusers, videos, jobs,\ncalibration, overrides" as DB
+  database "File storage\n/data/videos/<id>\nvideos, tactical.json" as FS
+  [FFmpeg] as FFmpeg
+  [YOLO weights] as Weights
+}
+
+User --> Pages
+Pages --> AuthUI
+Pages --> CalibUI
+Pages --> Workspace
+Workspace --> Sync
+Sync --> Lib
+AuthUI --> Client
+Pages --> Client
+CalibUI --> Client
+Workspace --> Client
+
+Client --> AuthAPI : HTTP / JSON\n(session cookie)
+Client --> RestAPI : HTTP / JSON\n(session cookie)
+AuthAPI --> AuthSvc
+RestAPI --> AuthSvc : current user
+AuthSvc --> DB
+RestAPI --> Store
+RestAPI --> Media
+RestAPI --> Jobs
+Jobs --> Pipe
+Pipe --> Det
+Pipe --> Track
+Pipe --> Teams
+Pipe --> Calib
+Pipe --> Proj
+Pipe --> Tactics
+Det --> Weights
+Media --> FFmpeg
+Store --> DB
+Store --> FS
+@enduml

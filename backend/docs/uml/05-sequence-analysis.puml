@@ -1,0 +1,54 @@
+@startuml SequenceAnalysis
+title TactiVision AI - Processing & Workspace
+autonumber
+
+actor User
+participant "Frontend" as FE
+participant "API" as API
+participant "JobManager" as Jobs
+participant "AnalysisPipeline" as Pipe
+participant "VideoStore" as Store
+
+User -> FE : start analysis (clip, stride, threshold)
+FE -> API : POST /api/videos/{id}/process
+API -> Jobs : submit(id, ProcessRequest)
+Jobs -> Store : status = queued
+API --> FE : 202 Accepted
+
+Jobs ->> Pipe : run() on worker thread
+activate Pipe
+Jobs -> Store : status = processing
+loop every analysed frame
+  Pipe -> Pipe : detect -> track -> camera motion
+  Pipe -> Store : update progress / stage
+end
+Pipe -> Pipe : classify teams, propagate calibration,\nproject to pitch, summarize tactics
+Pipe -> Store : write tracking.json + tactical.json
+deactivate Pipe
+Jobs -> Store : status = completed
+
+loop polling until completed / failed
+  FE -> API : GET /api/videos/{id}/status
+  API --> FE : JobInfo (progress, stage)
+end
+
+User -> FE : open /analysis/{id}
+FE -> API : GET /api/videos/{id}/tactical-data
+API -> Store : load tactical.json + overrides
+API --> FE : TacticalData
+FE -> API : GET /api/videos/{id}/stream (Range)
+API --> FE : video bytes
+
+group Synchronized playback (client side)
+  FE -> FE : SyncEngine reads video.currentTime
+  FE -> FE : sampleAt(data, t) -> FrameBus
+  FE -> FE : render overlay + tactical board + metrics
+end
+
+opt team correction
+  User -> FE : set team of player
+  FE -> API : PATCH /api/videos/{id}/tracks/{track_id}
+  API -> Store : set_override()
+  API --> FE : updated TacticalData
+end
+@enduml

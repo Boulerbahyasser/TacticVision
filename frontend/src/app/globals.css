@@ -1,0 +1,92 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #0b1120;
+  --color-panel: #111827;
+  --color-panel-2: #0f172a;
+  --color-elevated: #1a2335;
+  --color-line: rgb(148 163 184 / 0.12);
+  --color-line-strong: rgb(148 163 184 / 0.22);
+  --color-fg: #f8fafc;
+  --color-muted: #94a3b8;
+  --color-subtle: #64748b;
+  --color-primary: #22c55e;
+  --color-primary-fg: #04130a;
+  --color-accent: #38bdf8;
+  --color-team-a: #ef4444;
+  --color-team-b: #3b82f6;
+  --color-warn: #f59e0b;
+  --color-danger: #f43f5e;
+  --color-turf: #0f3b24;
+  --color-turf-2: #11432a;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-display-face), var(--font-inter), ui-sans-serif, sans-serif;
+  --font-mono: var(--font-mono-face), ui-monospace, SFMono-Regular, monospace;
+
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.125rem;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  background: var(--color-bg);
+  color: var(--color-fg);
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: rgb(34 197 94 / 0.35);
+}
+
+/* thin, discreet scrollbars for panels */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(148 163 184 / 0.25) transparent;
+}
+
+.bg-grid {
+  background-image:
+    linear-gradient(rgb(148 163 184 / 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(148 163 184 / 0.05) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.glow-primary {
+  box-shadow: 0 0 0 1px rgb(34 197 94 / 0.35), 0 10px 40px -10px rgb(34 197 94 / 0.45);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+input[type="range"].scrubber {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  height: 18px;
+  cursor: pointer;
+}
+
+/* small icon buttons in the transport bar */
+.ctl {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.5rem;
+  color: var(--color-muted);
+  transition: background-color 0.15s, color 0.15s;
+}
+.ctl:hover {
+  background: rgb(255 255 255 / 0.06);
+  color: var(--color-fg);
+}

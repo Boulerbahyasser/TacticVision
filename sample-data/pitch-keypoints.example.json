@@ -1,0 +1,24 @@
+{
+  "_comment": "Template for TACTIVISION_PITCH_KEYPOINT_CONFIG. One entry per keypoint index of YOUR pitch-keypoint model, in metres on the 105x68 convention (x: left goal line -> right goal line, y: top touchline -> bottom touchline). Use null to ignore a keypoint. The values below are only an illustration of the format.",
+  "min_confidence": 0.5,
+  "keypoints": [
+    [0, 0],
+    [0, 13.84],
+    [0, 24.84],
+    [0, 43.16],
+    [0, 54.16],
+    [0, 68],
+    [5.5, 24.84],
+    [5.5, 43.16],
+    [11, 34],
+    [16.5, 13.84],
+    [16.5, 26.69],
+    [16.5, 41.31],
+    [16.5, 54.16],
+    [52.5, 0],
+    [52.5, 24.85],
+    [52.5, 43.15],
+    [52.5, 68],
+    null
+  ]
+}
