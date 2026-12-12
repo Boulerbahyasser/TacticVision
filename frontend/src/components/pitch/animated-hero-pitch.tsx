@@ -53,17 +53,6 @@ export function AnimatedHeroPitch() {
           <span className="font-mono text-subtle">illustration</span>
         </div>
         <PitchSvg className="w-full">
-          {/* team shape */}
-          <motion.line
-            y1={0}
-            y2={68}
-            stroke="#3B82F6"
-            strokeWidth={0.3}
-            strokeDasharray="1.6 1.2"
-            initial={{ x1: 80, x2: 80 }}
-            animate={{ x1: [80, 70, 80], x2: [80, 70, 80] }}
-            transition={{ duration: DURATION, repeat: Infinity, ease: "easeInOut" }}
-          />
           <motion.path
             d="M 48 27 Q 56 18 62 24"
             fill="none"
@@ -89,18 +78,6 @@ export function AnimatedHeroPitch() {
             style={{ filter: "drop-shadow(0 0 1px white)" }}
           />
         </PitchSvg>
-        <div className="mt-2 grid grid-cols-3 gap-2 text-center text-[10px]">
-          {[
-            ["Width", "48.2 m"],
-            ["Last line", "x 24.6"],
-            ["Shape", "4-4-2"],
-          ].map(([k, v]) => (
-            <div key={k} className="rounded-lg border border-line bg-bg/60 py-1.5">
-              <div className="font-mono text-xs text-fg">{v}</div>
-              <div className="uppercase tracking-wider text-subtle">{k}</div>
-            </div>
-          ))}
-        </div>
       </div>
     </div>
   );

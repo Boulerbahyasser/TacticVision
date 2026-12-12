@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, Response
 
 from ..core.config import Settings
 from ..db.models import User
+from ..models.board import CoachBoardData
 from ..models.tactical import TacticalData
 from ..models.video import (
     CalibrationAnchor,
@@ -26,7 +27,7 @@ from ..services.analysis import load_tactical
 from ..services.jobs import JobManager
 from ..services.storage import NotFound, VideoStore
 from ..vision.calibration.homography import CalibrationError, fit_image_to_pitch
-from .deps import current_user, get_jobs, get_settings_dep, get_store
+from .deps import current_user, get_jobs, get_settings_dep, get_store, media_user
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/videos", tags=["videos"])
@@ -141,7 +142,7 @@ def get_status(video_id: str, store: VideoStore = Depends(get_store), user: User
 
 
 @router.get("/{video_id}/stream")
-def stream_video(video_id: str, store: VideoStore = Depends(get_store), user: User = Depends(current_user)) -> FileResponse:
+def stream_video(video_id: str, store: VideoStore = Depends(get_store), user: User = Depends(media_user)) -> FileResponse:
     _record_or_404(store, video_id, user)
     path = store.playable_path(video_id)
     media_type = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}.get(path.suffix.lower(), "application/octet-stream")
@@ -149,7 +150,7 @@ def stream_video(video_id: str, store: VideoStore = Depends(get_store), user: Us
 
 
 @router.get("/{video_id}/thumbnail")
-def thumbnail(video_id: str, store: VideoStore = Depends(get_store), user: User = Depends(current_user)) -> FileResponse:
+def thumbnail(video_id: str, store: VideoStore = Depends(get_store), user: User = Depends(media_user)) -> FileResponse:
     _record_or_404(store, video_id, user)
     p = store.path(video_id, "thumb.jpg")
     if not p.is_file():
@@ -245,3 +246,17 @@ def set_track_team(video_id: str, track_id: int, body: TrackTeamUpdate, store: V
     _record_or_404(store, video_id, user)
     store.set_override(video_id, track_id, body.team)
     return {"ok": True}
+
+
+@router.get("/{video_id}/board", response_model=CoachBoardData)
+def get_board(video_id: str, store: VideoStore = Depends(get_store), user: User = Depends(current_user)) -> CoachBoardData:
+    """The coach's drawings and key moments for this video (empty if none yet)."""
+    _record_or_404(store, video_id, user)
+    return store.board(video_id)
+
+
+@router.put("/{video_id}/board", response_model=CoachBoardData)
+def save_board(video_id: str, body: CoachBoardData, store: VideoStore = Depends(get_store), user: User = Depends(current_user)) -> CoachBoardData:
+    """Replace the whole board. The workspace saves it after each change (debounced)."""
+    _record_or_404(store, video_id, user)
+    return store.set_board(video_id, body)

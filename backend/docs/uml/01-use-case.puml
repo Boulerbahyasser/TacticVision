@@ -15,7 +15,7 @@ rectangle "TactiVision AI" {
   usecase "View simulated demo" as UC_Demo
   usecase "Create account" as UC_Register
   usecase "Sign in / sign out" as UC_Login
-  usecase "Authenticate\n(session cookie)" as UC_Auth
+  usecase "Authenticate\n(Bearer JWT)" as UC_Auth
   usecase "See all users' videos" as UC_AllVideos
   usecase "Upload match video" as UC_Upload
   usecase "Validate & transcode video" as UC_Validate

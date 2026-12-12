@@ -7,6 +7,7 @@ import type { SyncEngine } from "@/lib/sync";
 import { stepFrame } from "@/lib/sync";
 import { pauseVideo, seekVideo, setPlaybackRate, togglePlay } from "@/lib/media";
 import type { TacticalData } from "@/types/tactical";
+import type { KeyMoment } from "@/lib/render";
 import { cn, formatTime } from "@/lib/utils";
 import { Tip } from "@/components/ui/controls";
 
@@ -33,7 +34,7 @@ export function coverageSegments(data: TacticalData): Segment[] {
   return out.map((s) => ({ ...s, end: s.end + interval }));
 }
 
-export function Timeline({ engine, video, data }: { engine: SyncEngine | null; video: HTMLVideoElement | null; data: TacticalData }) {
+export function Timeline({ engine, video, data, moments = [] }: { engine: SyncEngine | null; video: HTMLVideoElement | null; data: TacticalData; moments?: KeyMoment[] }) {
   const clock = useClock(engine);
   const barRef = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<number | null>(null);
@@ -95,6 +96,20 @@ export function Timeline({ engine, video, data }: { engine: SyncEngine | null; v
           className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-primary shadow-[0_0_0_4px_rgba(34,197,94,0.25)] transition-transform group-hover:scale-110"
           style={{ left: pct(clock.time) }}
         />
+        {moments.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            title={`${formatTime(m.t, true)} · ${m.title}`}
+            aria-label={`Key moment: ${m.title}`}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              seekTo(m.t);
+            }}
+            className="absolute top-1/2 z-10 size-3 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[2px] border border-bg bg-warn shadow transition-transform hover:scale-125"
+            style={{ left: pct(m.t) }}
+          />
+        ))}
         {hover !== null && (
           <div className="pointer-events-none absolute -top-7 -translate-x-1/2 rounded bg-elevated px-1.5 py-0.5 font-mono text-[10px] text-fg" style={{ left: pct(hover) }}>
             {formatTime(hover, true)}

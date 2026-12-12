@@ -11,7 +11,7 @@ database "storage/videos/<id>" as Disk
 
 == Upload ==
 User -> FE : choose file (MP4/MOV/WebM)
-FE -> API : POST /api/videos/upload (file, title)\n+ session cookie
+FE -> API : POST /api/videos/upload (file, title)\nAuthorization: Bearer <token>
 API -> API : check session (current user)
 API -> API : validate extension, MIME, size
 API -> Store : save source file

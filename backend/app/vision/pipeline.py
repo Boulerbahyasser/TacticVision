@@ -33,6 +33,7 @@ from .calibration.homography import HomographyFit
 from .calibration.line_refinement import LineMask, LineRefiner, detect_line_mask
 from .calibration.propagation import Anchor, propagate_calibration
 from .classification.team_classifier import TeamClassifier
+from .gap_fill import fill_ball_gaps, fill_player_gaps
 from .detection.detector import Detection, Detector
 from .projection.projector import foot_point, project_foot_points
 from .tracking.tracker import BallTracker, ByteTrackTracker
@@ -71,6 +72,9 @@ class PipelineOptions:
     max_propagation_seconds: float = 45.0
     keypoint_every_n: int = 10
     line_refinement: bool = True
+    # Short detection gaps (occlusion, blur) are bridged so dots do not blink on the 2D pitch.
+    player_gap_fill_seconds: float = 0.6
+    ball_gap_fill_seconds: float = 4.0  # the ball is often hidden under a dribbling player
     extra_meta: dict = field(default_factory=dict)
 
 
@@ -261,6 +265,8 @@ class AnalysisPipeline:
             )
 
         frame_interval = opts.stride / fps
+        filled_players = fill_player_gaps(frames, int(round(opts.player_gap_fill_seconds / frame_interval)))
+        filled_ball = fill_ball_gaps(frames, int(round(opts.ball_gap_fill_seconds / frame_interval)))
         data = TacticalData(
             video_id=video_id,
             source="analysis",
@@ -280,6 +286,8 @@ class AnalysisPipeline:
             "manual_anchors": len(anchor_frames),
             "model_anchors": len(model_anchors),
             "line_refined_frames": n_refined,
+            "gap_filled_player_observations": filled_players,
+            "gap_filled_ball_frames": filled_ball,
             **opts.extra_meta,
         }
         summarize(data, assignments_conf={tid: a.confidence for tid, a in assignments.items()})

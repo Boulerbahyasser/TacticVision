@@ -52,11 +52,15 @@ class Settings:
     max_clip_seconds: float
     allowed_extensions: tuple[str, ...] = (".mp4", ".mov", ".webm")
 
-    detector_model: str = "yolo11n.pt"
-    detector_imgsz: int = 960
+    detector_model: str = "yolo11s.pt"
+    detector_imgsz: int = 1280
     detector_device: str = "auto"
     player_confidence: float = 0.3
-    ball_confidence: float = 0.15
+    ball_confidence: float = 0.2
+    # Dedicated ball detector (empty = use the main model). See YoloDetector.
+    ball_model: str | None = "yolo11m.pt"
+    ball_imgsz: int = 2560
+    ball_every_n: int = 2
 
     pitch_keypoint_model: str | None = None
     pitch_keypoint_config: str | None = None
@@ -68,7 +72,6 @@ class Settings:
     database_url: str | None = None  # None → SQLite file inside data_dir
     secret_key: str | None = None  # None → generated once and kept in <data_dir>/.secret_key
     token_ttl_minutes: int = 720
-    cookie_secure: bool = False  # set True when served over HTTPS
     allow_registration: bool = True
     extra: dict = field(default_factory=dict)
 
@@ -93,11 +96,14 @@ def get_settings() -> Settings:
         cors_origins=[o.strip() for o in origins.split(",") if o.strip()],
         max_upload_mb=_env_int("TACTIVISION_MAX_UPLOAD_MB", 500),
         max_clip_seconds=_env_float("TACTIVISION_MAX_CLIP_SECONDS", 60.0),
-        detector_model=os.environ.get("TACTIVISION_DETECTOR_MODEL", "yolo11n.pt"),
-        detector_imgsz=_env_int("TACTIVISION_DETECTOR_IMGSZ", 960),
+        detector_model=os.environ.get("TACTIVISION_DETECTOR_MODEL", "yolo11s.pt"),
+        detector_imgsz=_env_int("TACTIVISION_DETECTOR_IMGSZ", 1280),
         detector_device=os.environ.get("TACTIVISION_DEVICE", "auto"),
         player_confidence=_env_float("TACTIVISION_PLAYER_CONFIDENCE", 0.3),
-        ball_confidence=_env_float("TACTIVISION_BALL_CONFIDENCE", 0.15),
+        ball_confidence=_env_float("TACTIVISION_BALL_CONFIDENCE", 0.2),
+        ball_model=os.environ.get("TACTIVISION_BALL_MODEL", "yolo11m.pt") or None,
+        ball_imgsz=_env_int("TACTIVISION_BALL_IMGSZ", 2560),
+        ball_every_n=_env_int("TACTIVISION_BALL_EVERY_N", 2),
         pitch_keypoint_model=os.environ.get("TACTIVISION_PITCH_KEYPOINT_MODEL") or None,
         pitch_keypoint_config=os.environ.get("TACTIVISION_PITCH_KEYPOINT_CONFIG") or None,
         max_propagation_seconds=_env_float("TACTIVISION_MAX_PROPAGATION_SECONDS", 45.0),
@@ -105,6 +111,5 @@ def get_settings() -> Settings:
         database_url=os.environ.get("TACTIVISION_DATABASE_URL") or None,
         secret_key=os.environ.get("TACTIVISION_SECRET_KEY") or None,
         token_ttl_minutes=_env_int("TACTIVISION_TOKEN_TTL_MINUTES", 720),
-        cookie_secure=_env_bool("TACTIVISION_COOKIE_SECURE", False),
         allow_registration=_env_bool("TACTIVISION_ALLOW_REGISTRATION", True),
     )

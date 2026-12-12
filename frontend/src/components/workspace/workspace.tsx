@@ -2,19 +2,20 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ChevronLeft, Download, FileJson, FileSpreadsheet, FlaskConical, Image as ImageIcon, Keyboard, RotateCcw, Settings2 } from "lucide-react";
+import { AlertTriangle, ChevronLeft, Download, FileJson, FileSpreadsheet, Film, FlaskConical, Image as ImageIcon, Keyboard, RotateCcw, Settings2, Square } from "lucide-react";
 import type { TacticalData, TeamId } from "@/types/tactical";
 import { LogoMark } from "@/components/brand/logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dropdown, DropdownContent, DropdownItem, DropdownLabel, DropdownSeparator, DropdownTrigger } from "@/components/ui/controls";
 import { useSyncEngine } from "@/hooks/use-sync-engine";
-import { DEFAULT_SETTINGS, type Annotation, type ViewSettings } from "@/lib/render";
+import { useCoachBoard } from "@/hooks/use-coach-board";
+import { DEFAULT_SETTINGS, type Annotation, type AnnotationKind, type ViewSettings } from "@/lib/render";
 import { buildTrackIndex, futurePositions, sampleAt } from "@/lib/sampling";
-import { computeTeamShape, inferDirections } from "@/lib/tactics";
 import { stepFrame } from "@/lib/sync";
-import { exportCanvasPng, exportCsv, exportJson } from "@/lib/export";
-import { pauseVideo, seekVideo, togglePlay } from "@/lib/media";
+import { downloadBlob, exportCanvasPng, exportCsv, exportJson } from "@/lib/export";
+import { canRecordCanvas, recordCanvas, type CanvasRecording } from "@/lib/record";
+import { pauseVideo, playVideo, seekVideo, togglePlay } from "@/lib/media";
 import { FrameBus } from "./frame-bus";
 import { VideoPanel } from "./video-panel";
 import { TacticalPitch, type TacticalPitchHandle } from "./tactical-pitch";
@@ -69,17 +70,18 @@ export function Workspace({ data, videoSrc, title, onTeamOverride }: Props) {
       : Object.fromEntries(data.tracks.filter((t) => t.manual_override).map((t) => [t.track_id, t.team])),
   );
   const [selectedTrack, setSelectedTrack] = useState<number | null>(null);
-  const [annotations, setAnnotations] = useState<Annotation[]>(() => loadLocal<Annotation[]>(`tv:annotations:${data.video_id}`, []));
-  const [annotateMode, setAnnotateMode] = useState(false);
+  const { board, status: boardStatus, update: updateBoard, retry: retryBoardSave } = useCoachBoard(data.video_id, isDemo);
+  const annotations = board.annotations;
+  const [recording, setRecording] = useState<CanvasRecording | null>(null);
+  const [annotationTool, setAnnotationTool] = useState<AnnotationKind | null>(null);
+  const [annotationPinned, setAnnotationPinned] = useState(false);
   const [annotationColor, setAnnotationColor] = useState("#FACC15");
   const [error, setError] = useState<string | null>(null);
   const [showKeys, setShowKeys] = useState(false);
 
   useEffect(() => saveLocal("tv:settings", settings), [settings]);
-  useEffect(() => saveLocal(`tv:annotations:${data.video_id}`, annotations), [annotations, data.video_id]);
 
   const trackIndex = useMemo(() => buildTrackIndex(data), [data]);
-  const directions = useMemo(() => inferDirections(data, overrides), [data, overrides]);
 
   // Trails must reflect team overrides; positions don't change so the index stays valid.
   // Single subscription: derive the frame once, publish to every renderer.
@@ -87,11 +89,10 @@ export function Workspace({ data, videoSrc, title, onTeamOverride }: Props) {
     if (!engine) return;
     return engine.subscribe(({ time }) => {
       const sample = sampleAt(data, time, { interpolate: settings.interpolate, teamOverrides: overrides });
-      const shapes = sample.calibrated ? [computeTeamShape(sample.players, "A", directions.A), computeTeamShape(sample.players, "B", directions.B)] : [];
       const fut = settings.showArrows ? futurePositions(data, time, ARROW_LOOKAHEAD_S) : { pitch: new Map(), feet: new Map() };
-      bus.publish({ time, sample, shapes, futurePitch: fut.pitch, futureFeet: fut.feet });
+      bus.publish({ time, sample, futurePitch: fut.pitch, futureFeet: fut.feet });
     });
-  }, [engine, data, settings.interpolate, settings.showArrows, overrides, directions, bus]);
+  }, [engine, data, settings.interpolate, settings.showArrows, overrides, bus]);
 
   const handleOverride = useCallback(
     async (trackId: number, team: TeamId | null) => {
@@ -129,7 +130,7 @@ export function Workspace({ data, videoSrc, title, onTeamOverride }: Props) {
         seekVideo(video, video.currentTime + (e.key === "ArrowRight" ? 5 : -5));
       } else if (e.key === "Escape") {
         setSelectedTrack(null);
-        setAnnotateMode(false);
+        setAnnotationTool(null);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -137,9 +138,39 @@ export function Workspace({ data, videoSrc, title, onTeamOverride }: Props) {
   }, [video, data.fps, data.duration]);
 
   const addAnnotation = useCallback(
-    (a: Omit<Annotation, "id" | "t">) => setAnnotations((list) => [...list, { ...a, id: crypto.randomUUID(), t: video?.currentTime ?? 0 }]),
-    [video],
+    (a: Omit<Annotation, "id" | "t">) => updateBoard((b) => ({ ...b, annotations: [...b.annotations, { ...a, id: crypto.randomUUID(), t: video?.currentTime ?? 0 }] })),
+    [video, updateBoard],
   );
+  const addMoment = useCallback(
+    (title: string) => {
+      const t = video?.currentTime ?? 0;
+      updateBoard((b) => ({ ...b, moments: [...b.moments, { id: crypto.randomUUID(), t, title }].sort((x, y) => x.t - y.t) }));
+    },
+    [video, updateBoard],
+  );
+  const removeMoment = useCallback((id: string) => updateBoard((b) => ({ ...b, moments: b.moments.filter((m) => m.id !== id) })), [updateBoard]);
+
+  // Record the 2D board to a WebM file while the video plays; pausing or reaching the end stops it.
+  const startRecording = useCallback(() => {
+    const canvas = pitchRef.current?.snapshot();
+    if (!canvas || !video || recording) return;
+    if (!canRecordCanvas()) {
+      setError("This browser cannot record the board (needs Chrome, Edge or Firefox).");
+      return;
+    }
+    if (video.ended || video.duration - video.currentTime < 0.5) seekVideo(video, 0);
+    const rec = recordCanvas(canvas, (blob) => downloadBlob(blob, `${data.video_id}-board.webm`));
+    const stop = () => {
+      video.removeEventListener("pause", stop);
+      video.removeEventListener("ended", stop);
+      rec.stop();
+      setRecording(null);
+    };
+    video.addEventListener("pause", stop);
+    video.addEventListener("ended", stop);
+    setRecording({ stop: () => (video.paused ? stop() : pauseVideo(video)) });
+    playVideo(video);
+  }, [video, recording, data.video_id]);
 
   const calibratedPct = data.summary.frames_total ? Math.round((100 * data.summary.frames_calibrated) / data.summary.frames_total) : 0;
   const sourceBadge = isDemo ? (
@@ -172,6 +203,11 @@ export function Workspace({ data, videoSrc, title, onTeamOverride }: Props) {
           </Badge>
         </div>
         <div className="flex items-center gap-2">
+          {recording && (
+            <Button size="sm" variant="danger" onClick={() => recording.stop()}>
+              <span className="size-2 animate-pulse rounded-full bg-danger" /> <Square className="fill-current" /> Stop recording
+            </Button>
+          )}
           <Dropdown>
             <DropdownTrigger asChild>
               <Button size="sm" variant="secondary">
@@ -194,6 +230,9 @@ export function Workspace({ data, videoSrc, title, onTeamOverride }: Props) {
                 }}
               >
                 <ImageIcon /> Board snapshot (PNG)
+              </DropdownItem>
+              <DropdownItem onSelect={startRecording} disabled={!!recording}>
+                <Film /> Board video (WebM) — plays &amp; records
               </DropdownItem>
             </DropdownContent>
           </Dropdown>
@@ -271,13 +310,15 @@ export function Workspace({ data, videoSrc, title, onTeamOverride }: Props) {
                 selectedTrack={selectedTrack}
                 onSelectTrack={setSelectedTrack}
                 annotations={annotations}
-                annotateMode={annotateMode}
+                annotationTool={annotationTool}
                 annotationColor={annotationColor}
+                annotationPinned={annotationPinned}
                 onAddAnnotation={addAnnotation}
+                onDrawStart={() => pauseVideo(video)}
               />
             </div>
           </div>
-          <Timeline engine={engine} video={video} data={data} />
+          <Timeline engine={engine} video={video} data={data} moments={board.moments} />
         </div>
         <div className="xl:min-h-0">
           <TacticalSidebar
@@ -289,12 +330,21 @@ export function Workspace({ data, videoSrc, title, onTeamOverride }: Props) {
             onSelectTrack={setSelectedTrack}
             overrides={overrides}
             onOverride={handleOverride}
-            annotateMode={annotateMode}
-            onAnnotateMode={setAnnotateMode}
+            annotationTool={annotationTool}
+            onAnnotationTool={setAnnotationTool}
             annotationColor={annotationColor}
             onAnnotationColor={setAnnotationColor}
+            annotationPinned={annotationPinned}
+            onAnnotationPinned={setAnnotationPinned}
             annotations={annotations}
-            onClearAnnotations={() => setAnnotations([])}
+            onUndoAnnotation={() => updateBoard((b) => ({ ...b, annotations: b.annotations.slice(0, -1) }))}
+            onClearAnnotations={() => updateBoard((b) => ({ ...b, annotations: [] }))}
+            moments={board.moments}
+            onAddMoment={addMoment}
+            onRemoveMoment={removeMoment}
+            boardStatus={boardStatus}
+            onRetryBoardSave={() => void retryBoardSave()}
+            currentTime={() => video?.currentTime ?? 0}
             onSeek={seek}
           />
         </div>

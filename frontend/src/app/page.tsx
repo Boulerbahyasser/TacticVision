@@ -14,7 +14,7 @@ const FEATURES = [
   { icon: Users, title: "Team classification", body: "Jersey colours are clustered in CIE-Lab space to separate the two teams. Correct any player in one click." },
   { icon: Crosshair, title: "Pitch calibration", body: "A homography maps the broadcast view onto a 105 × 68 m pitch, follows pans and zooms, and snaps to the painted lines." },
   { icon: GitCompareArrows, title: "Frame-accurate sync", body: "The video clock is the single source of truth. Pause, seek, step or change speed — both views move together." },
-  { icon: Layers3, title: "Tactical layers", body: "Trails, movement arrows, last-defender lines, team shape and formation estimates — toggle what you need." },
+  { icon: Layers3, title: "2D pitch view", body: "Every player as a team-coloured dot on a top-down pitch, with IDs, the ball, trails and movement arrows — toggle what you need." },
 ];
 
 const STEPS = [

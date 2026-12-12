@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Query, Request
 
 from ..core.config import Settings
 from ..db.models import User
-from ..services.auth import COOKIE_NAME, AuthError, AuthService
+from ..services.auth import MEDIA_SCOPE, AuthError, AuthService
 from ..services.jobs import JobManager
 from ..services.storage import VideoStore
 
@@ -27,18 +27,39 @@ def get_auth(request: Request) -> AuthService:
     return request.app.state.auth
 
 
-def _token(request: Request) -> str | None:
+def _unauthorized(detail: str) -> HTTPException:
+    return HTTPException(401, detail, headers={"WWW-Authenticate": "Bearer"})
+
+
+def _bearer(request: Request) -> str | None:
     header = request.headers.get("authorization", "")
     if header.lower().startswith("bearer "):
         return header[7:].strip() or None
-    return request.cookies.get(COOKIE_NAME)
+    return None
 
 
 def current_user(request: Request, auth: AuthService = Depends(get_auth)) -> User:
-    token = _token(request)
+    """The signed-in user, from the `Authorization: Bearer <access token>` header."""
+    token = _bearer(request)
     if not token:
-        raise HTTPException(401, "Please sign in to continue.", headers={"WWW-Authenticate": "Bearer"})
+        raise _unauthorized("Please sign in to continue.")
     try:
         return auth.user_from_token(token)
     except AuthError as e:
-        raise HTTPException(401, str(e), headers={"WWW-Authenticate": "Bearer"}) from None
+        raise _unauthorized(str(e)) from None
+
+
+def media_user(
+    request: Request,
+    token: str | None = Query(default=None, description="media token (for <video>/<img> URLs)"),
+    auth: AuthService = Depends(get_auth),
+) -> User:
+    """For <video>/<img> URLs: a Bearer header, or a media-scoped token in `?token=`."""
+    if _bearer(request):
+        return current_user(request, auth)
+    if not token:
+        raise _unauthorized("Please sign in to continue.")
+    try:
+        return auth.user_from_token(token, scope=MEDIA_SCOPE)
+    except AuthError as e:
+        raise _unauthorized(str(e)) from None

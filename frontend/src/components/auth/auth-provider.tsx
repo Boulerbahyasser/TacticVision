@@ -5,8 +5,8 @@ import type { User } from "@/types/api";
 import { api, ApiError, UNAUTHORIZED_EVENT } from "@/lib/api";
 
 /**
- * Who is signed in. The session itself is an httpOnly cookie owned by the API, so the client
- * never sees the token — it only asks `/api/auth/me`.
+ * Who is signed in. Authentication is a Bearer JWT kept by the client (see lib/auth-token.ts):
+ * on start we check it with `/api/auth/me` and fetch the media token for <video>/<img> URLs.
  *
  * - loading:   first check in flight
  * - signed-in: `user` is set
@@ -30,8 +30,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>("loading");
 
   const refresh = useCallback(async () => {
+    if (!api.hasSession()) {
+      setUserState(null);
+      setStatus("signed-out");
+      return;
+    }
     try {
       const me = await api.me();
+      await api.refreshMediaToken();
       setUserState(me);
       setStatus("signed-in");
     } catch (e) {

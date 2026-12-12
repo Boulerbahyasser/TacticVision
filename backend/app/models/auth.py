@@ -61,9 +61,16 @@ class UserOut(BaseModel):
 
 
 class AuthResponse(BaseModel):
-    """The session is set as an httpOnly cookie; the token is also returned for non-browser clients."""
+    """The client keeps `access_token` and sends it as `Authorization: Bearer <token>`."""
 
     user: UserOut
     access_token: str
     token_type: Literal["bearer"] = "bearer"
+    expires_in: int
+
+
+class MediaTokenResponse(BaseModel):
+    """Token for <video>/<img> URLs, which cannot send an Authorization header."""
+
+    token: str
     expires_in: int

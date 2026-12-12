@@ -73,11 +73,19 @@ entity "team_overrides" as overrides {
   * team : varchar(16)  -- A | B | referee | unknown
 }
 
+entity "coach_boards" as boards {
+  * video_id : varchar(64) <<PK, FK>>
+  --
+  * data : json  -- drawings (arrow/line/zone/pen/text) + key moments
+  * updated_at : timestamptz
+}
+
 users ||--o{ videos : owns
 videos ||--|| jobs : has
 videos ||--o{ anchors : calibrated by
 anchors ||--|{ points : "4..64"
 videos ||--o{ overrides : corrected by
+videos ||--o| boards : coach board
 
 note bottom of videos
   Large files stay on disk, not in the database:

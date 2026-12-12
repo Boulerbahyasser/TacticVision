@@ -32,7 +32,7 @@ node "Docker host" as Host {
 }
 
 Browser --> NextSrv : HTTP :3000 (pages)
-Browser --> Api : HTTP :8000 REST / Range streaming\n(session cookie)
+Browser --> Api : HTTP :8000 REST / Range streaming\n(Bearer JWT; media token in URL)
 Api --> Worker
 Worker --> Model
 Api --> Ffmpeg

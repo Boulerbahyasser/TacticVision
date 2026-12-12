@@ -28,8 +28,9 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 # bake the default detector weights into the image (no download on first analysis)
-ARG DETECTOR_MODEL=yolo11n.pt
-RUN python -c "from ultralytics import YOLO; YOLO('${DETECTOR_MODEL}')"
+ARG DETECTOR_MODEL=yolo11s.pt
+ARG BALL_MODEL=yolo11m.pt
+RUN python -c "from ultralytics import YOLO; YOLO('${DETECTOR_MODEL}'); YOLO('${BALL_MODEL}')"
 
 COPY app ./app
 COPY scripts ./scripts

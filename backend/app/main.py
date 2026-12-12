@@ -51,8 +51,8 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:  # noq
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_credentials=True,  # the session cookie must travel with API, <video> and <img> requests
-        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_credentials=False,  # auth is a Bearer header (or a media token in the URL), not a cookie
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["*"],
         expose_headers=["Content-Range", "Accept-Ranges", "Content-Length"],
     )

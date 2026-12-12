@@ -1,11 +1,9 @@
 import type { SampledFrame } from "@/lib/sampling";
-import type { TeamShape } from "@/lib/tactics";
 
 /** Everything renderers need for one instant, computed once per clock tick. */
 export interface DerivedFrame {
   time: number;
   sample: SampledFrame;
-  shapes: TeamShape[];
   futurePitch: Map<number, [number, number]>;
   futureFeet: Map<number, [number, number]>;
 }

@@ -25,11 +25,20 @@ _detector_cache: dict[tuple, YoloDetector] = {}
 
 
 def get_detector(settings: Settings, confidence: float) -> YoloDetector:
-    key = (settings.detector_model, settings.detector_imgsz, settings.detector_device)
+    key = (settings.detector_model, settings.detector_imgsz, settings.detector_device, settings.ball_model, settings.ball_imgsz, settings.ball_every_n)
     with _detector_lock:
         det = _detector_cache.get(key)
         if det is None:
-            det = YoloDetector(settings.detector_model, settings.detector_imgsz, settings.detector_device, confidence, settings.ball_confidence)
+            det = YoloDetector(
+                settings.detector_model,
+                settings.detector_imgsz,
+                settings.detector_device,
+                confidence,
+                settings.ball_confidence,
+                ball_model=settings.ball_model,
+                ball_imgsz=settings.ball_imgsz,
+                ball_every_n=settings.ball_every_n,
+            )
             _detector_cache[key] = det
         det.player_conf = confidence
         return det

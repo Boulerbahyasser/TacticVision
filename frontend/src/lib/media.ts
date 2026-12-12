@@ -19,3 +19,7 @@ export function setPlaybackRate(v: HTMLVideoElement | null, rate: number) {
 export function pauseVideo(v: HTMLVideoElement | null) {
   v?.pause();
 }
+
+export function playVideo(v: HTMLVideoElement | null) {
+  if (v) void v.play().catch(() => {});
+}

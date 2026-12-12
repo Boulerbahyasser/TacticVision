@@ -6,7 +6,7 @@ top-down **2D tactical board** on the right.
 
 - **Frontend**: Next.js 16 · TypeScript (strict) · Tailwind CSS 4 · shadcn-style Radix components · Lucide · Framer Motion · Canvas/SVG
 - **Backend**: FastAPI · OpenCV · FFmpeg (bundled via `imageio-ffmpeg`) · NumPy
-- **Data & auth**: PostgreSQL (SQLite for local dev) via SQLAlchemy · bcrypt passwords · JWT session in an httpOnly cookie
+- **Data & auth**: PostgreSQL (SQLite for local dev) via SQLAlchemy · bcrypt passwords · JWT Bearer tokens
 - **Deployment**: Docker Compose (frontend, backend, PostgreSQL)
 - **Vision**: Ultralytics YOLO (detection) · ByteTrack (tracking) · jersey-colour k-means (teams) ·
   homography calibration with optical-flow propagation and pitch-line refinement
@@ -28,8 +28,8 @@ cp .env.example .env        # set POSTGRES_PASSWORD and TACTIVISION_SECRET_KEY
 docker compose up --build   # first build downloads PyTorch (CPU) — a few minutes
 ```
 
-Open <http://localhost:3000> (use `localhost`, not `127.0.0.1`: the session cookie is tied to the host
-name), create an account — **the first account becomes the administrator** — and upload a clip.
+Open <http://localhost:3000> (use `localhost`, not `127.0.0.1`: the API only accepts requests from that origin (CORS)),
+create an account — **the first account becomes the administrator** — and upload a clip.
 API docs: <http://localhost:8000/docs>. Data lives in the `db-data` and `media-data` volumes
 (`docker compose down -v` deletes them). GPU: see `docker-compose.gpu.yml`.
 
@@ -52,7 +52,7 @@ pip install -r requirements.txt
 uvicorn app.main:app --port 8000          # add --reload while developing
 ```
 
-The first analysis downloads the default YOLO weights (`yolo11n.pt`, ~5 MB) automatically.
+The first analysis downloads the default YOLO weights (`yolo11s.pt`, ~19 MB) automatically.
 Without `TACTIVISION_DATABASE_URL`, records go to a SQLite file (`storage/tactivision.db`) — no database
 server needed. Videos analysed before accounts existed can be attached to a user with
 `python scripts/import_file_store.py you@example.com` (register first).
@@ -70,8 +70,8 @@ Open <http://localhost:3000>. The demo works even if the backend is not running.
 ### 3. Tests & checks
 
 ```bash
-cd backend  && python -m pytest             # 28 tests: API, auth & per-user isolation, projection, calibration, teams, end-to-end pipeline
-cd frontend && npm test                     # 40 tests: sync engine, sampling/interpolation, homography, tactics
+cd backend  && python -m pytest             # 39 tests: API, Bearer auth & media tokens, per-user isolation, coach board, projection, calibration, teams, gap filling, end-to-end pipeline
+cd frontend && npm test                     # 38 tests: sync engine, sampling/interpolation, homography, pitch geometry, coach drawings
 cd frontend && npm run typecheck && npm run lint && npm run build
 ```
 
@@ -92,9 +92,11 @@ cd backend && python scripts/generate_demo.py      # writes frontend/public/demo
    6+ spread out). The fitted pitch lines are drawn over the frame live so you can check the fit. You can
    save anchors at several moments (useful after big camera moves).
 3. **Process** — runs in a background job; progress and errors are shown live (and on the dashboard).
-4. **Workspace** (`/analysis/<id>`) — synchronized video + tactical board, shared timeline, layer toggles,
-   live team metrics, click-to-inspect players, one-click team correction (persisted), annotations, and
-   export (JSON, CSV, PNG snapshot of the board).
+4. **Workspace** (`/analysis/<id>`) — synchronized video + 2D pitch view, shared timeline, layer toggles,
+   live calibration status, click-to-inspect players, one-click team correction (persisted), a coach
+   board (arrows, lines, zones, freehand, text — for a moment or the whole clip) and key moments on the
+   timeline, both saved to your account, and
+   export (JSON, CSV, PNG snapshot of the board, WebM video of the 2D board).
 
 Keyboard: `Space` play/pause · `,` / `.` frame step · `←` / `→` ±5 s · `Esc` deselect.
 
@@ -146,9 +148,10 @@ tactivision-ai/
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/health` | capabilities (device, detector, FFmpeg) and limits — **public** |
-| `POST` | `/api/auth/register` | create an account `{email, password, full_name}` → sets the session cookie — **public** |
-| `POST` | `/api/auth/login` | `{email, password}` → sets the session cookie (token also returned for API clients) — **public** |
-| `POST` | `/api/auth/logout` | clears the session cookie |
+| `POST` | `/api/auth/register` | create an account `{email, password, full_name}` → `{user, access_token, token_type: "bearer"}` — **public** |
+| `POST` | `/api/auth/login` | `{email, password}` → `{user, access_token, token_type: "bearer"}` — **public** |
+| `POST` | `/api/auth/logout` | 204; the client discards its tokens (JWTs are stateless) |
+| `GET` | `/api/auth/media-token` | token for `<video>`/`<img>` URLs (`?token=`): can only read the user's media files |
 | `GET` | `/api/auth/me` | the signed-in user |
 | `POST` | `/api/videos/upload` | multipart upload (`file`, `title`) |
 | `GET` | `/api/videos` | list videos |
@@ -163,8 +166,10 @@ tactivision-ai/
 | `GET` | `/api/videos/{id}/tracking` | raw per-frame tracks, camera-motion quality, homographies |
 | `GET` | `/api/videos/{id}/tactical-data` | tactical data contract (with manual team corrections applied) |
 | `PATCH` | `/api/videos/{id}/tracks/{track_id}` | manual team correction `{team: "A"\|"B"\|"referee"\|"unknown"\|null}` |
+| `GET` / `PUT` | `/api/videos/{id}/board` | coach board: drawings (arrow, line, zone, pen, text) and key moments; saved automatically by the workspace |
 
-All `/api/videos` routes require a session (httpOnly cookie, or `Authorization: Bearer <token>`).
+All `/api/videos` routes require `Authorization: Bearer <access token>`. Video streaming and thumbnails
+also accept `?token=<media token>`, because `<video>`/`<img>` tags cannot send headers.
 Users only see their own videos — another user's video answers 404; administrators see all.
 Interactive docs: <http://localhost:8000/docs>. Processing runs on a single local worker thread
 (`services/jobs.py`); records (users, videos, jobs, calibration, team corrections) are in the database,
@@ -212,8 +217,8 @@ Pitch coordinates: `x ∈ [0, 105]` from the left goal line, `y ∈ [0, 68]` fro
 - `SyncEngine` (`src/lib/sync.ts`) runs a single `requestAnimationFrame` loop **while the video plays** and
   goes idle when paused; media events (`seeked`, `ratechange`, `pause`, …) trigger an immediate redraw, so
   seeking, frame stepping and speed changes are reflected instantly.
-- On each tick the workspace derives the frame **once** (`sampleAt` → team shapes → look-ahead) and
-  publishes it on a `FrameBus` to every renderer (video overlay, tactical board, live metrics), so all
+- On each tick the workspace derives the frame **once** (`sampleAt` → look-ahead) and
+  publishes it on a `FrameBus` to every renderer (video overlay, 2D pitch, sidebar status), so all
   views always show the same instant.
 - `sampleAt(data, t)` picks the last analysed frame `≤ t` (binary search) and **interpolates only when safe**:
   the same track ID exists in both neighbouring frames, both frames are calibrated, no analysed frame is
@@ -228,7 +233,7 @@ Pitch coordinates: `x ∈ [0, 105]` from the left goal line, `y ∈ [0, 68]` fro
 | Step | Implementation | Notes |
 | --- | --- | --- |
 | 1. Video | OpenCV decode of the browser-playable copy | Analysing the same file the browser plays keeps both on one time base. Timestamps = `frame_index / fps` (constant frame rate; non-H.264 inputs are transcoded to CFR). |
-| 2. Detection | Ultralytics YOLO (`yolo11n.pt` by default, CPU) | COCO weights give `person` + `sports ball`. Football-specific weights with `player/goalkeeper/referee/ball` classes are mapped automatically (`TACTIVISION_DETECTOR_MODEL`). |
+| 2. Detection | Ultralytics YOLO (`yolo11s.pt` at 1280 px by default, CPU) | COCO weights give `person` + `sports ball`. Football-specific weights with `player/goalkeeper/referee/ball` classes are mapped automatically (`TACTIVISION_DETECTOR_MODEL`). |
 | 3. Tracking | ByteTrack (Ultralytics' maintained implementation), decoupled from the detector | Buffer ≈ 1.5 s for occlusions; ball: single-candidate tracker with motion gating. |
 | 4. Teams | Torso crop → grass pixels removed → median CIE-Lab → per-track aggregation → k-means (k = 2) | Tracks far from both kit centroids become `unknown` (typically referees/keepers). Detector-provided `referee` classes win. Manual correction in the UI. |
 | 5. Calibration | Manual anchors (≥ 4 landmark clicks, RANSAC fit, validation) → frame-to-frame camera motion (LK optical flow on static structure, people masked, forward-backward check, RANSAC homography) → **pitch-line refinement** (white-line mask → ICP against the 105 × 68 line model) | A refinement is only accepted when well-constrained (≥ 2 marking elements, 2-D spread, low residual, consistent with prediction); it resets drift. Frames where motion is lost (cuts/replays), the result is implausible, or the drift budget is exceeded are marked **uncalibrated** — no coordinates are fabricated. Optional automatic anchors from a pitch-keypoint model. |
@@ -264,10 +269,12 @@ Pitch coordinates: `x ∈ [0, 105]` from the left goal line, `y ∈ [0, 68]` fro
   the ball are often missed at `imgsz=960`; raise `TACTIVISION_DETECTOR_IMGSZ` (slower) if needed.
 - **Foot point = bottom of the box**: off by ~0.3–1 m when the box is cut by occlusion or the player jumps.
 - **Ball height** is unknown; airborne balls project to the wrong place (flagged `assumes_ground_contact`).
-- **Off-screen players are never estimated**; formations/lines are shown only when enough players are visible.
+- **Off-screen players are never estimated.** Short detection gaps (≤ 0.6 s for players, ≤ 0.8 s for the ball)
+  are bridged by linear interpolation and drawn with a dashed outline; longer gaps stay empty.
+- **No statistics**: the project's output is the synchronized 2D visualisation only.
 - Single analysis worker (in-process thread) — run the backend as **one** process; assumes constant frame rate.
 - Database tables are created on startup; there is no migration tool (Alembic) yet, so schema changes
-  need a fresh database. Sessions are stateless JWTs: signing out clears the cookie, but a copied token
+  need a fresh database. Sessions are stateless JWTs: signing out discards the token on the client, but a copied token
   stays valid until it expires. No password reset or e-mail verification yet; no login rate-limiting.
 
 ## Remaining work / roadmap

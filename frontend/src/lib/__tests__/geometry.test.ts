@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyHomography, computeHomography, invert3, meanReprojectionError, type Mat3, type Pt } from "../homography";
-import { computeTeamShape, convexHull, estimateFormation } from "../tactics";
 import { PITCH_LANDMARKS, computePitchViewport, pitchToPx, pxToPitch } from "../pitch";
-import type { SampledPlayer } from "../sampling";
 
 const H_TRUE: Mat3 = [8.2, -3.1, 420, 0.4, 2.6, 180, 0.0004, -0.006, 1];
 
@@ -68,49 +66,5 @@ describe("pitch model", () => {
     const [x, y] = pxToPitch(vp, ...pitchToPx(vp, 10, 20));
     expect(x).toBeCloseTo(10);
     expect(y).toBeCloseTo(20);
-  });
-});
-
-const sp = (x: number, y: number, team: "A" | "B" = "A", role: SampledPlayer["role"] = "player"): SampledPlayer => ({
-  track_id: Math.round(x * 100 + y),
-  team,
-  role,
-  x,
-  y,
-  bbox: null,
-  confidence: 1,
-  observed: true,
-  interpolated: false,
-});
-
-describe("tactics", () => {
-  it("convex hull of a square with an interior point", () => {
-    const hull = convexHull([[0, 0], [1, 0], [1, 1], [0, 1], [0.5, 0.5]]);
-    expect(hull).toHaveLength(4);
-  });
-
-  it("estimates formations only with enough players", () => {
-    expect(estimateFormation([10, 11, 12, 13, 30, 31, 32, 33, 50, 51])).toBe("4-4-2");
-    expect(estimateFormation([10, 11, 30])).toBeNull();
-  });
-
-  it("defensive line uses the deepest visible outfield player and ignores an isolated keeper", () => {
-    const players = [sp(4, 34), sp(25, 10), sp(24, 30), sp(26, 50), sp(40, 34)];
-    const shape = computeTeamShape(players, "A", 1);
-    expect(shape.defensiveLineX).toBe(24);
-    expect(shape.visible).toBe(5);
-  });
-
-  it("reports no defensive line with too few visible players", () => {
-    const shape = computeTeamShape([sp(30, 30), sp(40, 40)], "A", 1);
-    expect(shape.defensiveLineX).toBeNull();
-    expect(shape.formation).toBeNull();
-  });
-
-  it("ignores players without pitch coordinates", () => {
-    const p = sp(10, 10);
-    const shape = computeTeamShape([{ ...p, x: null, y: null }], "A", 1);
-    expect(shape.visible).toBe(0);
-    expect(shape.centroid).toBeNull();
   });
 });

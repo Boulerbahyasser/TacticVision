@@ -4,7 +4,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "re
 import { Map as MapIcon } from "lucide-react";
 import { useCanvasSize } from "@/hooks/use-canvas";
 import { computePitchViewport, pxToPitch, pitchToPx, type PitchViewport } from "@/lib/pitch";
-import { drawPitchBase, drawTactical, type Annotation, type ViewSettings } from "@/lib/render";
+import { annotationVisible, drawPitchBase, drawTactical, type Annotation, type AnnotationKind, type ViewSettings } from "@/lib/render";
 import type { TrackIndex } from "@/lib/sampling";
 import type { FrameBus } from "./frame-bus";
 
@@ -20,14 +20,18 @@ interface Props {
   selectedTrack: number | null;
   onSelectTrack: (id: number | null) => void;
   annotations: Annotation[];
-  annotateMode: boolean;
+  /** Active drawing tool; null = click players to select them. */
+  annotationTool: AnnotationKind | null;
   annotationColor: string;
+  annotationPinned: boolean;
   onAddAnnotation: (a: Omit<Annotation, "id" | "t">) => void;
+  /** Called when the coach starts drawing (the workspace pauses the video). */
+  onDrawStart?: () => void;
   badge?: React.ReactNode;
 }
 
 export const TacticalPitch = forwardRef<TacticalPitchHandle, Props>(function TacticalPitch(
-  { bus, settings, trackIndex, frameInterval, selectedTrack, onSelectTrack, annotations, annotateMode, annotationColor, onAddAnnotation, badge },
+  { bus, settings, trackIndex, frameInterval, selectedTrack, onSelectTrack, annotations, annotationTool, annotationColor, annotationPinned, onAddAnnotation, onDrawStart, badge },
   ref,
 ) {
   const baseRef = useRef<HTMLCanvasElement | null>(null);
@@ -70,14 +74,13 @@ export const TacticalPitch = forwardRef<TacticalPitchHandle, Props>(function Tac
       ctx.drawImage(base, 0, 0);
       ctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
       const l = live.current;
-      const visibleAnn = l.annotations.filter((a) => Math.abs(a.t - d.time) <= 3);
+      const visibleAnn = l.annotations.filter((a) => annotationVisible(a, d.time));
       drawTactical(ctx, vp, size.w, size.h, {
         sample: d.sample,
         time: d.time,
         frameInterval: l.frameInterval,
         settings: l.settings,
         trackIndex: l.trackIndex,
-        shapes: d.shapes,
         selectedTrack: l.selectedTrack,
         annotations: visibleAnn,
         draft: l.draft,
@@ -99,9 +102,15 @@ export const TacticalPitch = forwardRef<TacticalPitchHandle, Props>(function Tac
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const p = toPitch(e);
     if (!p) return;
-    if (annotateMode) {
+    if (annotationTool) {
+      onDrawStart?.();
+      if (annotationTool === "text") {
+        const text = window.prompt("Text to place on the board")?.trim();
+        if (text) onAddAnnotation({ kind: "text", from: p, to: p, text: text.slice(0, 60), color: annotationColor, pinned: annotationPinned });
+        return;
+      }
       e.currentTarget.setPointerCapture(e.pointerId);
-      setDraft({ id: "draft", t: 0, from: p, to: p, color: annotationColor });
+      setDraft({ id: "draft", t: 0, kind: annotationTool, from: p, to: p, points: annotationTool === "pen" ? [p] : undefined, color: annotationColor, pinned: annotationPinned });
       return;
     }
     const d = bus.current;
@@ -126,12 +135,22 @@ export const TacticalPitch = forwardRef<TacticalPitchHandle, Props>(function Tac
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!draft) return;
     const p = toPitch(e);
-    if (p) setDraft({ ...draft, to: p });
+    if (!p) return;
+    if (draft.kind === "pen") {
+      const last = draft.points?.at(-1);
+      // keep strokes light: a new point every ~0.4 m
+      if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 0.4) setDraft({ ...draft, to: p, points: [...(draft.points ?? []), p] });
+    } else {
+      setDraft({ ...draft, to: p });
+    }
   };
 
   const onPointerUp = () => {
-    if (draft && Math.hypot(draft.to[0] - draft.from[0], draft.to[1] - draft.from[1]) > 1.5) {
-      onAddAnnotation({ from: draft.from, to: draft.to, color: draft.color });
+    if (draft) {
+      const size = draft.kind === "pen" ? (draft.points?.length ?? 0) : Math.hypot(draft.to[0] - draft.from[0], draft.to[1] - draft.from[1]);
+      if (size > (draft.kind === "pen" ? 2 : 1.5)) {
+        onAddAnnotation({ kind: draft.kind, from: draft.from, to: draft.to, points: draft.points, color: draft.color, pinned: draft.pinned });
+      }
     }
     setDraft(null);
   };
@@ -153,7 +172,7 @@ export const TacticalPitch = forwardRef<TacticalPitchHandle, Props>(function Tac
       <div className="relative min-h-0 flex-1 bg-panel-2">
         <canvas
           ref={canvasRef}
-          className={`absolute inset-0 h-full w-full ${annotateMode ? "cursor-crosshair" : "cursor-pointer"}`}
+          className={`absolute inset-0 h-full w-full ${annotationTool === "text" ? "cursor-text" : annotationTool ? "cursor-crosshair" : "cursor-pointer"}`}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}

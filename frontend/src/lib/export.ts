@@ -60,3 +60,7 @@ export function exportCsv(data: TacticalData, overrides: Record<number, TeamId>)
 export function exportCanvasPng(canvas: HTMLCanvasElement, filename: string) {
   canvas.toBlob((blob) => blob && download(blob, filename), "image/png");
 }
+
+export function downloadBlob(blob: Blob, filename: string) {
+  download(blob, filename);
+}

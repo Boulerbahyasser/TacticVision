@@ -25,6 +25,7 @@ from sqlalchemy import delete, select
 
 from ..db import Database
 from ..db import models as m
+from ..models.board import CoachBoardData
 from ..models.tactical import TeamId
 from ..models.video import CalibrationAnchor, CalibrationPoint, ClipRange, JobInfo, VideoMetadata, VideoRecord
 
@@ -245,3 +246,19 @@ class VideoStore:
     def clear_overrides(self, video_id: str) -> None:
         with self._lock, self.db.Session.begin() as s:
             s.execute(delete(m.TeamOverride).where(m.TeamOverride.video_id == video_id))
+
+    # ---- coach board (drawings + key moments) ---------------------------------
+    def board(self, video_id: str) -> CoachBoardData:
+        with self.db.Session() as s:
+            row = s.get(m.CoachBoard, video_id)
+            return CoachBoardData.model_validate(row.data) if row is not None else CoachBoardData()
+
+    def set_board(self, video_id: str, board: CoachBoardData) -> CoachBoardData:
+        payload = board.model_dump(mode="json", by_alias=True)
+        with self._lock, self.db.Session.begin() as s:
+            row = s.get(m.CoachBoard, video_id)
+            if row is None:
+                s.add(m.CoachBoard(video_id=video_id, data=payload))
+            else:
+                row.data = payload
+        return board

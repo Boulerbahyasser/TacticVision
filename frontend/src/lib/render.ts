@@ -1,7 +1,6 @@
 import type { TeamId } from "@/types/tactical";
 import { PITCH, PITCH_LENGTH, PITCH_WIDTH, pitchMarkingPolylines, pitchToPx, type PitchViewport } from "./pitch";
 import { trailSegments, type SampledFrame, type SampledPlayer, type TrackIndex } from "./sampling";
-import type { TeamShape } from "./tactics";
 import { withAlpha } from "./utils";
 
 /** Pure canvas drawing for the tactical board and the video overlay. */
@@ -11,9 +10,6 @@ export interface ViewSettings {
   showVideoMarkers: boolean;
   showIds: boolean;
   showTrails: boolean;
-  showFormations: boolean;
-  showTeamLines: boolean;
-  showShapes: boolean;
   showBall: boolean;
   showArrows: boolean;
   interpolate: boolean;
@@ -27,9 +23,6 @@ export const DEFAULT_SETTINGS: ViewSettings = {
   showVideoMarkers: true,
   showIds: true,
   showTrails: true,
-  showFormations: true,
-  showTeamLines: true,
-  showShapes: false,
   showBall: true,
   showArrows: false,
   interpolate: true,
@@ -44,12 +37,43 @@ export function colorFor(team: TeamId, s: ViewSettings): string {
   return team === "A" || team === "B" ? s.teamColors[team] : NEUTRAL_COLORS[team];
 }
 
+/** Coach drawing tools. Every coordinate is in pitch metres, so drawings stay on the pitch. */
+export type AnnotationKind = "arrow" | "line" | "zone" | "pen" | "text";
+
 export interface Annotation {
   id: string;
+  /** Video time (s) the drawing belongs to. */
   t: number;
+  /** Missing on drawings saved before the toolbox existed: treated as an arrow. */
+  kind?: AnnotationKind;
   from: [number, number];
   to: [number, number];
+  /** Freehand stroke. */
+  points?: [number, number][];
+  text?: string;
   color: string;
+  /** Visible for the whole clip instead of a few seconds around `t`. */
+  pinned?: boolean;
+}
+
+/** A moment the coach marked on the timeline. */
+export interface KeyMoment {
+  id: string;
+  t: number;
+  title: string;
+}
+
+/** Everything the coach adds to an analysis; saved per video (server, or browser for the demo). */
+export interface CoachBoard {
+  annotations: Annotation[];
+  moments: KeyMoment[];
+}
+
+/** Seconds before/after its moment that an unpinned drawing stays visible. */
+export const ANNOTATION_WINDOW_S = 3;
+
+export function annotationVisible(a: Annotation, time: number): boolean {
+  return a.pinned === true || Math.abs(a.t - time) <= ANNOTATION_WINDOW_S;
 }
 
 /* ------------------------------------------------------------------ pitch */
@@ -129,7 +153,6 @@ export interface PitchDrawInput {
   frameInterval: number;
   settings: ViewSettings;
   trackIndex: TrackIndex;
-  shapes: TeamShape[];
   selectedTrack: number | null;
   annotations: Annotation[];
   draft: Annotation | null;
@@ -151,47 +174,6 @@ export function drawTactical(ctx: CanvasRenderingContext2D, vp: PitchViewport, w
     ctx.fillRect(0, 0, w, h);
     banner(ctx, w, h, "Frame not calibrated — no pitch positions shown");
     return;
-  }
-
-  // team shapes
-  if (s.showShapes) {
-    for (const sh of input.shapes) {
-      if (!s.visibleTeams[sh.team] || sh.hull.length < 3) continue;
-      const c = s.teamColors[sh.team];
-      ctx.beginPath();
-      sh.hull.forEach(([x, y], i) => {
-        const [px, py] = pitchToPx(vp, x, y);
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      });
-      ctx.closePath();
-      ctx.fillStyle = withAlpha(c, 0.12);
-      ctx.fill();
-      ctx.setLineDash([6, 5]);
-      ctx.strokeStyle = withAlpha(c, 0.6);
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-  }
-
-  // defensive (last-line) markers
-  if (s.showTeamLines) {
-    for (const sh of input.shapes) {
-      if (!s.visibleTeams[sh.team] || sh.defensiveLineX === null) continue;
-      const c = s.teamColors[sh.team];
-      const [lx, ly0] = pitchToPx(vp, sh.defensiveLineX, 0);
-      const [, ly1] = pitchToPx(vp, sh.defensiveLineX, PITCH_WIDTH);
-      ctx.strokeStyle = withAlpha(c, 0.85);
-      ctx.lineWidth = 2;
-      ctx.setLineDash([10, 6]);
-      ctx.beginPath();
-      ctx.moveTo(lx, ly0);
-      ctx.lineTo(lx, ly1);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      pill(ctx, lx, ly0 + 4, "LAST LINE", c, "bottom");
-    }
   }
 
   // trails
@@ -275,6 +257,7 @@ export function drawTactical(ctx: CanvasRenderingContext2D, vp: PitchViewport, w
   if (s.showBall && sample.ball && sample.ball.x !== null && sample.ball.y !== null) {
     const [bx, by] = pitchToPx(vp, sample.ball.x, sample.ball.y);
     const r = Math.max(4, 0.55 * vp.scale);
+    ctx.globalAlpha = sample.ball.observed ? 1 : 0.55;
     ctx.shadowColor = "rgba(255,255,255,0.9)";
     ctx.shadowBlur = 12;
     ctx.beginPath();
@@ -285,46 +268,11 @@ export function drawTactical(ctx: CanvasRenderingContext2D, vp: PitchViewport, w
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = "#0B1120";
     ctx.stroke();
+    ctx.globalAlpha = 1;
   }
 
-  // formations (labels at the team's own-goal side)
-  if (s.showFormations) {
-    for (const sh of input.shapes) {
-      if (!s.visibleTeams[sh.team] || !sh.formation || !sh.centroid) continue;
-      const [cx] = pitchToPx(vp, sh.centroid[0], 0);
-      const [, by] = pitchToPx(vp, 0, PITCH_WIDTH);
-      pill(ctx, cx, by - 4, `${sh.formation} · est.`, s.teamColors[sh.team], "top");
-    }
-  }
-
-  // annotations
-  for (const a of [...input.annotations, ...(input.draft ? [input.draft] : [])]) {
-    const [x0, y0] = pitchToPx(vp, a.from[0], a.from[1]);
-    const [x1, y1] = pitchToPx(vp, a.to[0], a.to[1]);
-    ctx.strokeStyle = a.color;
-    ctx.fillStyle = a.color;
-    ctx.lineWidth = 3;
-    ctx.setLineDash([8, 6]);
-    arrow(ctx, x0, y0, x1, y1, 12);
-    ctx.setLineDash([]);
-  }
-}
-
-function pill(ctx: CanvasRenderingContext2D, x: number, y: number, text: string, color: string, anchor: "top" | "bottom") {
-  ctx.font = "600 10px var(--font-inter), ui-sans-serif, sans-serif";
-  const w = ctx.measureText(text).width + 12;
-  const h = 16;
-  const top = anchor === "top" ? y - h : y;
-  ctx.fillStyle = withAlpha("#0B1120", 0.85);
-  roundRect(ctx, x - w / 2, top, w, h, 8);
-  ctx.fill();
-  ctx.strokeStyle = withAlpha(color, 0.8);
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.fillStyle = "#F8FAFC";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(text, x, top + h / 2 + 0.5);
+  // coach drawings
+  for (const a of [...input.annotations, ...(input.draft ? [input.draft] : [])]) drawAnnotation(ctx, vp, a);
 }
 
 function banner(ctx: CanvasRenderingContext2D, w: number, h: number, text: string) {
@@ -401,7 +349,9 @@ export function drawVideoOverlay(
     if (s.showDetections) {
       ctx.strokeStyle = withAlpha(c, 0.9);
       ctx.lineWidth = selectedTrack === p.track_id ? 2.5 : 1.25;
+      if (!p.observed) ctx.setLineDash([4, 3]); // bridged detection gap, not a detection
       ctx.strokeRect(x1, y1, bw, y2 - y1);
+      ctx.setLineDash([]);
     }
     if (selectedTrack === p.track_id) {
       ctx.strokeStyle = "#38BDF8";
@@ -432,6 +382,7 @@ export function drawVideoOverlay(
   }
 
   if (s.showBall && sample.ball?.bbox) {
+    ctx.globalAlpha = sample.ball.observed ? 1 : 0.55;
     const [x1, y1] = map(sample.ball.bbox[0], sample.ball.bbox[1]);
     const [x2, y2] = map(sample.ball.bbox[2], sample.ball.bbox[3]);
     ctx.beginPath();
@@ -442,5 +393,75 @@ export function drawVideoOverlay(
     ctx.shadowBlur = 8;
     ctx.stroke();
     ctx.shadowBlur = 0;
+    ctx.globalAlpha = 1;
   }
+}
+
+function drawAnnotation(ctx: CanvasRenderingContext2D, vp: PitchViewport, a: Annotation) {
+  const [x0, y0] = pitchToPx(vp, a.from[0], a.from[1]);
+  const [x1, y1] = pitchToPx(vp, a.to[0], a.to[1]);
+  ctx.save();
+  ctx.strokeStyle = a.color;
+  ctx.fillStyle = a.color;
+  ctx.lineWidth = 3;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  switch (a.kind ?? "arrow") {
+    case "arrow":
+      ctx.setLineDash([8, 6]);
+      arrow(ctx, x0, y0, x1, y1, 12);
+      break;
+    case "line":
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      for (const [x, y] of [[x0, y0], [x1, y1]]) {
+        ctx.beginPath();
+        ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    case "zone": {
+      const cx = (x0 + x1) / 2;
+      const cy = (y0 + y1) / 2;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, Math.max(4, Math.abs(x1 - x0) / 2), Math.max(4, Math.abs(y1 - y0) / 2), 0, 0, Math.PI * 2);
+      ctx.fillStyle = withAlpha(a.color, 0.18);
+      ctx.fill();
+      ctx.setLineDash([7, 5]);
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      break;
+    }
+    case "pen": {
+      const pts = a.points ?? [a.from, a.to];
+      ctx.beginPath();
+      pts.forEach(([x, y], i) => {
+        const [px, py] = pitchToPx(vp, x, y);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.stroke();
+      break;
+    }
+    case "text": {
+      const text = a.text ?? "";
+      if (!text) break;
+      ctx.font = "600 13px var(--font-inter), ui-sans-serif, sans-serif";
+      const w = ctx.measureText(text).width + 16;
+      const h = 22;
+      ctx.fillStyle = withAlpha("#0B1120", 0.82);
+      roundRect(ctx, x0 - w / 2, y0 - h / 2, w, h, 6);
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = a.color;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, x0, y0 + 0.5);
+      break;
+    }
+  }
+  ctx.restore();
 }

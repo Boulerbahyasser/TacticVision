@@ -14,10 +14,11 @@ PASSWORD = "correct-horse-battery"
 
 
 def signed_in_client(app, email):
-    """A TestClient holding the session cookie of a freshly registered user."""
+    """A TestClient that sends the Bearer token of a freshly registered user."""
     c = TestClient(app)
     r = c.post("/api/auth/register", json={"email": email, "password": PASSWORD, "full_name": email.split("@")[0]})
     assert r.status_code == 201, r.text
+    c.headers["Authorization"] = f"Bearer {r.json()['access_token']}"
     return c
 
 

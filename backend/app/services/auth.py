@@ -1,11 +1,13 @@
 """Users, password hashing and session tokens.
 
 - Passwords: bcrypt (salted, slow by design).
-- Sessions: signed JWT (HS256) with the user id and an expiry. The browser receives it in an
-  httpOnly cookie (JavaScript cannot read it, and <video>/<img> requests carry it
-  automatically); API clients can send it as `Authorization: Bearer <token>`.
-- Tokens are stateless: logging out clears the cookie, but a copied token stays valid until it
-  expires (TACTIVISION_TOKEN_TTL_MINUTES).
+- Sessions: signed JWT (HS256) with the user id, a scope and an expiry, sent by the client as
+  `Authorization: Bearer <token>` on every API request.
+- Media token: <video> and <img> tags cannot send headers, so video streaming and thumbnails
+  accept a second JWT in the URL (`?token=`) whose scope is "media": it can only read media
+  files of its owner and is refused by every other endpoint. The access token never goes in a URL.
+- Tokens are stateless: signing out discards them on the client; a copied token stays valid
+  until it expires (TACTIVISION_TOKEN_TTL_MINUTES).
 """
 
 from __future__ import annotations
@@ -26,7 +28,8 @@ from ..models.auth import UserOut
 
 log = logging.getLogger(__name__)
 
-COOKIE_NAME = "tv_session"
+ACCESS_SCOPE = "access"
+MEDIA_SCOPE = "media"
 ALGORITHM = "HS256"
 _DUMMY_HASH = bcrypt.hashpw(b"timing-equaliser", bcrypt.gensalt()).decode()
 
@@ -112,17 +115,22 @@ class AuthService:
             return s.scalar(select(m.User).where(m.User.email == email.strip().lower()))
 
     # ---- tokens --------------------------------------------------------------
-    def issue_token(self, user: m.User) -> str:
+    def issue_token(self, user: m.User, scope: str = ACCESS_SCOPE) -> str:
         now = datetime.now(timezone.utc)
-        payload = {"sub": str(user.id), "iat": now, "exp": now + self.ttl}
+        payload = {"sub": str(user.id), "scope": scope, "iat": now, "exp": now + self.ttl}
         return jwt.encode(payload, self.secret, algorithm=ALGORITHM)
 
-    def user_from_token(self, token: str) -> m.User:
+    def issue_media_token(self, user: m.User) -> str:
+        return self.issue_token(user, MEDIA_SCOPE)
+
+    def user_from_token(self, token: str, scope: str = ACCESS_SCOPE) -> m.User:
         try:
             payload = jwt.decode(token, self.secret, algorithms=[ALGORITHM], options={"require": ["exp", "sub"]})
             user_id = int(payload["sub"])
         except (jwt.PyJWTError, ValueError, KeyError):
             raise AuthError("Your session is invalid or has expired. Please sign in again.") from None
+        if payload.get("scope", ACCESS_SCOPE) != scope:  # a media token cannot call the API
+            raise AuthError("This token cannot be used here.")
         user = self.get_user(user_id)
         if user is None or not user.is_active:
             raise AuthError("Your session is invalid or has expired. Please sign in again.")

@@ -36,10 +36,12 @@ def summarize(
     for f in data.frames:
         if f.calibration_valid:
             calibrated += 1
-        visible_total += len(f.players)
+        visible_total += sum(1 for p in f.players if p.observed)
         for p in f.players:
             if p.track_id in overrides:
                 p.team = overrides[p.track_id]
+            if not p.observed:  # gap-filled positions are for display only
+                continue
             tid = p.track_id
             first.setdefault(tid, f.timestamp)
             last[tid] = f.timestamp

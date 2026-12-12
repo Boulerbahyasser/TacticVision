@@ -21,7 +21,8 @@ def test_register_login_me_logout(app):
     assert me["email"] == "coach@example.com"  # normalised
     assert me["role"] == "admin"  # first account
 
-    c.post("/api/auth/logout")
+    assert c.post("/api/auth/logout").status_code == 204
+    c.headers.pop("Authorization")  # signing out = the client discards its token
     assert c.get("/api/auth/me").status_code == 401
 
     bad = c.post("/api/auth/login", json={"email": "coach@example.com", "password": "wrong-password"})
@@ -33,12 +34,8 @@ def test_register_login_me_logout(app):
     assert r.status_code == 200
     body = r.json()
     assert body["user"]["email"] == "coach@example.com" and body["token_type"] == "bearer"
-    assert "httponly" in r.headers["set-cookie"].lower()
-    assert c.get("/api/auth/me").status_code == 200
-
-    # the same token works as a Bearer header for non-browser clients
-    api_client = TestClient(app)
-    assert api_client.get("/api/auth/me", headers={"Authorization": f"Bearer {body['access_token']}"}).status_code == 200
+    assert "set-cookie" not in r.headers  # no cookie: the client keeps the token itself
+    assert c.get("/api/auth/me", headers={"Authorization": f"Bearer {body['access_token']}"}).status_code == 200
 
 
 def test_register_validation(app):
@@ -51,7 +48,7 @@ def test_register_validation(app):
 
 def test_tampered_token_rejected(app):
     c = signed_in_client(app, "x@example.com")
-    token = c.cookies.get("tv_session")
+    token = c.headers["Authorization"].removeprefix("Bearer ")
     forged = token[:-4] + ("AAAA" if not token.endswith("AAAA") else "BBBB")
     assert TestClient(app).get("/api/auth/me", headers={"Authorization": f"Bearer {forged}"}).status_code == 401
 
@@ -94,3 +91,26 @@ def test_registration_can_be_disabled(tmp_path):
     r = TestClient(app).post("/api/auth/register", json={"email": "a@b.co", "password": PASSWORD})
     assert r.status_code == 403
     app.state.db.dispose()
+
+
+def test_media_token_only_reads_media(app, tmp_path):
+    alice = signed_in_client(app, "alice@example.com")
+    vid = _upload(alice, _mp4(tmp_path)).json()["id"]
+    media = alice.get("/api/auth/media-token").json()["token"]
+    access = alice.headers["Authorization"].removeprefix("Bearer ")
+    anon = TestClient(app)
+
+    # <video>/<img> URLs: the media token in ?token= works, with HTTP Range
+    r = anon.get(f"/api/videos/{vid}/stream?token={media}", headers={"Range": "bytes=0-99"})
+    assert r.status_code == 206
+    assert anon.get(f"/api/videos/{vid}/thumbnail?token={media}").status_code == 200
+    assert anon.get(f"/api/videos/{vid}/stream").status_code == 401  # no token at all
+
+    # a media token cannot call the API, and the access token is not accepted in a URL
+    assert anon.get("/api/videos", headers={"Authorization": f"Bearer {media}"}).status_code == 401
+    assert anon.get(f"/api/videos/{vid}/stream?token={access}").status_code == 401
+
+    # ownership still applies to media tokens
+    bob = signed_in_client(app, "bob@example.com")
+    bob_media = bob.get("/api/auth/media-token").json()["token"]
+    assert anon.get(f"/api/videos/{vid}/stream?token={bob_media}").status_code == 404

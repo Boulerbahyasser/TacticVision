@@ -1,5 +1,7 @@
 import type { AuthResponse, CalibrationPoint, HealthInfo, ProcessRequest, User, VideoRecord } from "@/types/api";
 import type { TacticalData, TeamId } from "@/types/tactical";
+import type { CoachBoard } from "@/lib/render";
+import { clearTokens, getAccessToken, getMediaToken, setAccessToken, setMediaToken } from "@/lib/auth-token";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
@@ -10,7 +12,17 @@ export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:800
 export const UNAUTHORIZED_EVENT = "tactivision:unauthorized";
 
 function notifyUnauthorized(path: string) {
-  if (typeof window !== "undefined" && !path.startsWith("/api/auth/")) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+  if (path.startsWith("/api/auth/login") || path.startsWith("/api/auth/register")) return; // wrong password, not an expired session
+  clearTokens();
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+}
+
+/** `Authorization: Bearer <access token>` when signed in. */
+function authHeaders(base?: HeadersInit): Headers {
+  const headers = new Headers(base);
+  const token = getAccessToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  return headers;
 }
 
 export class ApiError extends Error {
@@ -28,8 +40,7 @@ async function request<T>(path: string, init?: RequestInit & { timeoutMs?: numbe
   const timer = setTimeout(() => controller.abort(), init?.timeoutMs ?? 15000);
   let res: Response;
   try {
-    // credentials: the session lives in an httpOnly cookie set by the API
-    res = await fetch(`${API_URL}${path}`, { ...init, credentials: "include", signal: controller.signal });
+    res = await fetch(`${API_URL}${path}`, { ...init, headers: authHeaders(init?.headers), signal: controller.signal });
   } catch (e) {
     throw new ApiError(
       (e as Error).name === "AbortError" ? "The analysis server did not respond in time." : "Cannot reach the analysis server. Is the backend running?",
@@ -59,11 +70,26 @@ export const api = {
   health: () => request<HealthInfo>("/api/health", { timeoutMs: 4000 }),
 
   // ---- auth
+  hasSession: () => getAccessToken() !== null,
   me: () => request<User>("/api/auth/me", { timeoutMs: 6000 }),
-  login: (email: string, password: string) => request<AuthResponse>("/api/auth/login", json({ email, password })),
-  register: (email: string, password: string, fullName: string) =>
-    request<AuthResponse>("/api/auth/register", json({ email, password, full_name: fullName })),
-  logout: () => request<void>("/api/auth/logout", { method: "POST" }),
+  async login(email: string, password: string): Promise<AuthResponse> {
+    return startSession(await request<AuthResponse>("/api/auth/login", json({ email, password })));
+  },
+  async register(email: string, password: string, fullName: string): Promise<AuthResponse> {
+    return startSession(await request<AuthResponse>("/api/auth/register", json({ email, password, full_name: fullName })));
+  },
+  async logout(): Promise<void> {
+    try {
+      await request<void>("/api/auth/logout", { method: "POST" });
+    } finally {
+      clearTokens(); // tokens are stateless: signing out = forgetting them
+    }
+  },
+  /** Fetches the token used in <video>/<img> URLs (they cannot send an Authorization header). */
+  async refreshMediaToken(): Promise<void> {
+    const r = await request<{ token: string; expires_in: number }>("/api/auth/media-token", { timeoutMs: 6000 });
+    setMediaToken(r.token);
+  },
 
   // ---- videos
   listVideos: () => request<VideoRecord[]>("/api/videos"),
@@ -82,15 +108,19 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ team }),
     }),
-  streamUrl: (id: string) => `${API_URL}/api/videos/${encodeURIComponent(id)}/stream`,
-  thumbnailUrl: (id: string) => `${API_URL}/api/videos/${encodeURIComponent(id)}/thumbnail`,
+  getBoard: (id: string) => request<CoachBoard>(`/api/videos/${encodeURIComponent(id)}/board`),
+  saveBoard: (id: string, board: CoachBoard) =>
+    request<CoachBoard>(`/api/videos/${encodeURIComponent(id)}/board`, { ...json(board), method: "PUT" }),
+  streamUrl: (id: string) => mediaUrl(`/api/videos/${encodeURIComponent(id)}/stream`),
+  thumbnailUrl: (id: string) => mediaUrl(`/api/videos/${encodeURIComponent(id)}/thumbnail`),
 
   /** Multipart upload with progress (fetch has no upload progress events). */
   upload(file: File, title: string, onProgress: (fraction: number) => void): Promise<VideoRecord> {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", `${API_URL}/api/videos/upload`);
-      xhr.withCredentials = true; // send the session cookie
+      const token = getAccessToken();
+      if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
       xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
       xhr.onerror = () => reject(new ApiError("Upload failed: cannot reach the analysis server.", 0));
       xhr.onload = () => {
@@ -113,6 +143,18 @@ export const api = {
     });
   },
 };
+
+async function startSession(r: AuthResponse): Promise<AuthResponse> {
+  setAccessToken(r.access_token);
+  await api.refreshMediaToken();
+  return r;
+}
+
+/** <video>/<img> URL carrying the media token (never the access token). */
+function mediaUrl(path: string): string {
+  const token = getMediaToken();
+  return `${API_URL}${path}${token ? `?token=${encodeURIComponent(token)}` : ""}`;
+}
 
 export const DEMO_ID = "demo";
 export const DEMO_VIDEO_URL = "/demo/demo-match.mp4";

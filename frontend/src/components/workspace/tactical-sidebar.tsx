@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Activity, Eye, Info, Layers, MousePointerClick, PenLine, Trash2, Users } from "lucide-react";
+import { Bookmark, Circle, CloudOff, Eye, Info, Layers, Loader2, Minus, MousePointerClick, MoveUpRight, PenLine, Pencil, Plus, Trash2, Type, Undo2, Users, X } from "lucide-react";
 import type { TacticalData, TeamId, TrackSummary } from "@/types/tactical";
-import { NEUTRAL_COLORS, type Annotation, type ViewSettings } from "@/lib/render";
-import type { TeamShape } from "@/lib/tactics";
+import { ANNOTATION_WINDOW_S, NEUTRAL_COLORS, type Annotation, type AnnotationKind, type KeyMoment, type ViewSettings } from "@/lib/render";
+import type { BoardStatus } from "@/hooks/use-coach-board";
+import { formatTime } from "@/lib/utils";
 import type { FrameBus } from "./frame-bus";
 import { Slider, Switch, Tip } from "@/components/ui/controls";
 import { cn } from "@/lib/utils";
@@ -18,12 +19,22 @@ interface Props {
   onSelectTrack: (id: number | null) => void;
   overrides: Record<number, TeamId>;
   onOverride: (trackId: number, team: TeamId | null) => void;
-  annotateMode: boolean;
-  onAnnotateMode: (v: boolean) => void;
+  annotationTool: AnnotationKind | null;
+  onAnnotationTool: (t: AnnotationKind | null) => void;
   annotationColor: string;
   onAnnotationColor: (c: string) => void;
+  annotationPinned: boolean;
+  onAnnotationPinned: (v: boolean) => void;
   annotations: Annotation[];
+  onUndoAnnotation: () => void;
   onClearAnnotations: () => void;
+  moments: KeyMoment[];
+  onAddMoment: (title: string) => void;
+  onRemoveMoment: (id: string) => void;
+  boardStatus: BoardStatus;
+  onRetryBoardSave: () => void;
+  /** Current video time, read when a moment is added. */
+  currentTime: () => number;
   onSeek: (t: number) => void;
 }
 
@@ -57,6 +68,14 @@ function Toggle({ label, hint, checked, onChange, disabled }: { label: string; h
   );
 }
 
+const TOOLS: { kind: AnnotationKind; label: string; hint: string; icon: React.ElementType }[] = [
+  { kind: "arrow", label: "Arrow", hint: "A run or a pass: drag from start to end", icon: MoveUpRight },
+  { kind: "line", label: "Line", hint: "A line, e.g. where the defence should hold", icon: Minus },
+  { kind: "zone", label: "Zone", hint: "Highlight a space: drag across it", icon: Circle },
+  { kind: "pen", label: "Pen", hint: "Draw freely", icon: Pencil },
+  { kind: "text", label: "Text", hint: "Click where the note should go", icon: Type },
+];
+
 const TEAM_LABELS: Record<TeamId, string> = { A: "Team A", B: "Team B", referee: "Referee", unknown: "Unknown" };
 
 export function TacticalSidebar(p: Props) {
@@ -64,31 +83,12 @@ export function TacticalSidebar(p: Props) {
   const set = <K extends keyof ViewSettings>(k: K, v: ViewSettings[K]) => onSettings({ ...s, [k]: v });
   const teamColor = (t: TeamId) => (t === "A" || t === "B" ? s.teamColors[t] : NEUTRAL_COLORS[t]);
   const focus: "all" | "A" | "B" = s.visibleTeams.A && s.visibleTeams.B ? "all" : s.visibleTeams.A ? "A" : s.visibleTeams.B ? "B" : "all";
-  const calibratedPct = data.summary.frames_total ? Math.round((100 * data.summary.frames_calibrated) / data.summary.frames_total) : 0;
   const track = data.tracks.find((t) => t.track_id === p.selectedTrack) ?? null;
 
   return (
     <aside className="flex flex-col overflow-hidden rounded-2xl border border-line bg-panel xl:h-full xl:min-h-0">
       <div className="xl:min-h-0 xl:flex-1 xl:overflow-y-auto">
-        <Section icon={Activity} title="Analysis">
-          <div className="grid grid-cols-3 gap-2 text-center">
-            <Stat label="Calibrated" value={`${calibratedPct}%`} tone={calibratedPct > 80 ? "good" : calibratedPct > 0 ? "warn" : "bad"} />
-            <Stat label="Tracks" value={String(data.summary.tracks_total)} />
-            <Stat label="Avg visible" value={data.summary.mean_visible_players.toFixed(1)} />
-          </div>
-          {data.summary.notes.length > 0 && (
-            <ul className="mt-3 space-y-1.5">
-              {data.summary.notes.map((n) => (
-                <li key={n} className="flex gap-2 text-[11px] leading-snug text-muted">
-                  <span className="mt-1.5 size-1 shrink-0 rounded-full bg-subtle" />
-                  {n}
-                </li>
-              ))}
-            </ul>
-          )}
-        </Section>
-
-        <LiveMetrics bus={p.bus} settings={s} />
+        <PitchStatus bus={p.bus} notes={data.summary.notes} />
 
         {track && <SelectedPlayer track={track} overrides={p.overrides} onOverride={p.onOverride} onClose={() => p.onSelectTrack(null)} onSeek={p.onSeek} teamColor={teamColor} />}
 
@@ -98,9 +98,6 @@ export function TacticalSidebar(p: Props) {
           <Toggle label="Player IDs" checked={s.showIds} onChange={(v) => set("showIds", v)} />
           <Toggle label="Movement trails" checked={s.showTrails} onChange={(v) => set("showTrails", v)} />
           <Toggle label="Movement arrows" hint="Where each player will be 2 s later (only for players tracked continuously over that window)" checked={s.showArrows} onChange={(v) => set("showArrows", v)} />
-          <Toggle label="Team lines" hint="Last-defender line of each team, from visible players only" checked={s.showTeamLines} onChange={(v) => set("showTeamLines", v)} />
-          <Toggle label="Team shape" hint="Convex hull of each team's visible players" checked={s.showShapes} onChange={(v) => set("showShapes", v)} />
-          <Toggle label="Formations" hint="Estimated only when ≥ 9 outfield players of a team are visible" checked={s.showFormations} onChange={(v) => set("showFormations", v)} />
           <Toggle label="Ball tracking" checked={s.showBall} onChange={(v) => set("showBall", v)} />
           <Toggle label="Smooth interpolation" hint="Interpolates only between consecutive frames of the same track; never across gaps or uncalibrated frames" checked={s.interpolate} onChange={(v) => set("interpolate", v)} />
           {s.showTrails && (
@@ -143,7 +140,6 @@ export function TacticalSidebar(p: Props) {
                   <span className="size-5 rounded-full ring-2 ring-white/10" style={{ background: teamColor(t) }} />
                 )}
                 <span className="text-fg/90">{t === "A" || t === "B" ? data.teams[t].name : TEAM_LABELS[t]}</span>
-                <span className="font-mono text-[11px] text-subtle">{data.summary.team_counts[t] ?? 0}</span>
               </div>
               <Switch checked={s.visibleTeams[t]} onCheckedChange={(v) => onSettings({ ...s, visibleTeams: { ...s.visibleTeams, [t]: v } })} />
             </div>
@@ -153,96 +149,200 @@ export function TacticalSidebar(p: Props) {
           </p>
         </Section>
 
+        <KeyMoments moments={p.moments} onAdd={p.onAddMoment} onRemove={p.onRemoveMoment} onSeek={p.onSeek} currentTime={p.currentTime} />
+
         <Section
           icon={PenLine}
-          title="Annotations"
+          title="Coach board"
           right={
             p.annotations.length > 0 && (
-              <button onClick={p.onClearAnnotations} className="flex items-center gap-1 text-[11px] text-muted hover:text-danger">
-                <Trash2 className="size-3" /> Clear
-              </button>
+              <div className="flex items-center gap-3">
+                <button onClick={p.onUndoAnnotation} className="flex items-center gap-1 text-[11px] text-muted hover:text-fg">
+                  <Undo2 className="size-3" /> Undo
+                </button>
+                <button onClick={p.onClearAnnotations} className="flex items-center gap-1 text-[11px] text-muted hover:text-danger">
+                  <Trash2 className="size-3" /> Clear
+                </button>
+              </div>
             )
           }
         >
-          <Toggle label="Draw arrows on the board" checked={p.annotateMode} onChange={p.onAnnotateMode} />
-          <div className="mt-2 flex items-center gap-2">
+          <div className="grid grid-cols-5 gap-1">
+            {TOOLS.map(({ kind, label, hint, icon: Icon }) => (
+              <Tip key={kind} label={hint}>
+                <button
+                  onClick={() => p.onAnnotationTool(p.annotationTool === kind ? null : kind)}
+                  aria-pressed={p.annotationTool === kind}
+                  className={cn(
+                    "flex flex-col items-center gap-1 rounded-lg border py-2 text-[10px] transition",
+                    p.annotationTool === kind ? "border-white/40 bg-white/10 text-fg" : "border-line text-muted hover:text-fg",
+                  )}
+                >
+                  <Icon className="size-4" />
+                  {label}
+                </button>
+              </Tip>
+            ))}
+          </div>
+          <div className="mt-3 flex items-center gap-2">
             {["#FACC15", "#F8FAFC", "#22C55E", "#38BDF8", "#F43F5E"].map((c) => (
               <button
                 key={c}
                 onClick={() => p.onAnnotationColor(c)}
                 className={cn("size-5 rounded-full ring-offset-2 ring-offset-panel transition", p.annotationColor === c ? "ring-2 ring-white" : "ring-1 ring-white/20")}
                 style={{ background: c }}
-                aria-label={`Annotation colour ${c}`}
+                aria-label={`Drawing colour ${c}`}
               />
             ))}
           </div>
-          <p className="mt-2 text-[11px] text-subtle">
-            {p.annotations.length} arrow{p.annotations.length === 1 ? "" : "s"} · each is shown for ±3 s around the moment it was drawn.
+          <div className="mt-2">
+            <Toggle
+              label="Keep for the whole clip"
+              hint={`Off: a drawing shows for ±${ANNOTATION_WINDOW_S} s around the moment it was drawn`}
+              checked={p.annotationPinned}
+              onChange={p.onAnnotationPinned}
+            />
+          </div>
+          <p className="mt-1 text-[11px] leading-snug text-subtle">
+            {p.annotationTool
+              ? "Draw on the tactical board — the video pauses while you draw. Esc to stop."
+              : "Pick a tool, then draw on the tactical board."}{" "}
+            {p.annotations.length} drawing{p.annotations.length === 1 ? "" : "s"} · included in the PNG and video exports.
           </p>
+          <BoardSaveStatus status={p.boardStatus} onRetry={p.onRetryBoardSave} />
         </Section>
       </div>
     </aside>
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: "good" | "warn" | "bad" }) {
+function KeyMoments({
+  moments,
+  onAdd,
+  onRemove,
+  onSeek,
+  currentTime,
+}: {
+  moments: KeyMoment[];
+  onAdd: (title: string) => void;
+  onRemove: (id: string) => void;
+  onSeek: (t: number) => void;
+  currentTime: () => number;
+}) {
+  const [title, setTitle] = useState("");
+  const add = () => {
+    const t = title.trim();
+    if (!t) return;
+    onAdd(t.slice(0, 80));
+    setTitle("");
+  };
   return (
-    <div className="rounded-xl border border-line bg-bg/50 px-2 py-2">
-      <div className={cn("font-display text-lg font-semibold tabular", tone === "good" && "text-primary", tone === "warn" && "text-warn", tone === "bad" && "text-danger")}>{value}</div>
-      <div className="text-[10px] uppercase tracking-wider text-subtle">{label}</div>
-    </div>
+    <Section icon={Bookmark} title="Key moments" right={<span className="text-[10px] text-subtle">{moments.length}</span>}>
+      <form
+        className="flex gap-1.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          add();
+        }}
+      >
+        <input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          maxLength={80}
+          placeholder="e.g. Lost the ball, good press…"
+          className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-bg/60 px-2.5 text-xs text-fg placeholder:text-subtle focus:border-white/30 focus:outline-none"
+          aria-label="Key moment title"
+        />
+        <button
+          type="submit"
+          disabled={!title.trim()}
+          className="flex h-8 items-center gap-1 rounded-lg border border-line px-2.5 text-xs text-muted transition hover:text-fg disabled:opacity-40"
+          title={`Mark the current moment (${formatTime(currentTime(), true)})`}
+        >
+          <Plus className="size-3.5" /> Mark
+        </button>
+      </form>
+      {moments.length === 0 ? (
+        <p className="mt-2 text-[11px] leading-snug text-subtle">Pause on an important moment, give it a title and press Mark. It appears on the timeline.</p>
+      ) : (
+        <ul className="mt-2 space-y-1">
+          {moments.map((m) => (
+            <li key={m.id} className="group flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-white/5">
+              <button onClick={() => onSeek(m.t)} className="flex min-w-0 flex-1 items-center gap-2 text-left text-xs" title="Jump to this moment">
+                <span className="size-2 shrink-0 rotate-45 rounded-[1px] bg-warn" />
+                <span className="font-mono text-[11px] text-subtle">{formatTime(m.t, true)}</span>
+                <span className="truncate text-fg/90">{m.title}</span>
+              </button>
+              <button onClick={() => onRemove(m.id)} className="text-subtle opacity-0 transition hover:text-danger group-hover:opacity-100" aria-label={`Remove ${m.title}`}>
+                <X className="size-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
   );
 }
 
-function LiveMetrics({ bus, settings }: { bus: FrameBus; settings: ViewSettings }) {
-  const [shapes, setShapes] = useState<TeamShape[]>([]);
+function BoardSaveStatus({ status, onRetry }: { status: BoardStatus; onRetry: () => void }) {
+  if (status === "local") return <p className="mt-1 text-[10px] text-subtle">Demo: saved in this browser only.</p>;
+  if (status === "loading" || status === "saving")
+    return (
+      <p className="mt-1 flex items-center gap-1 text-[10px] text-subtle">
+        <Loader2 className="size-3 animate-spin" /> {status === "loading" ? "Loading your board…" : "Saving…"}
+      </p>
+    );
+  if (status === "error")
+    return (
+      <p className="mt-1 flex items-center gap-1 text-[10px] text-danger">
+        <CloudOff className="size-3" /> Not saved —{" "}
+        <button onClick={onRetry} className="underline">
+          retry
+        </button>
+      </p>
+    );
+  return <p className="mt-1 text-[10px] text-subtle">Saved to your account.</p>;
+}
+
+function PitchStatus({ bus, notes }: { bus: FrameBus; notes: string[] }) {
   const [calibrated, setCalibrated] = useState(true);
-  const [visible, setVisible] = useState(0);
+  const [inClip, setInClip] = useState(true);
   useEffect(() => {
     let last = 0;
     return bus.register((d) => {
       const now = performance.now();
       if (now - last < 200) return; // ~5 Hz is plenty for text
       last = now;
-      setShapes(d.shapes);
+      setInClip(d.sample.frame !== null);
       setCalibrated(d.sample.calibrated);
-      setVisible(d.sample.players.length);
     });
   }, [bus]);
-  const fmt = (v: number | null, unit = "m") => (v === null ? "—" : `${v.toFixed(1)}${unit}`);
+  const state = !inClip
+    ? { tone: "text-subtle", dot: "bg-subtle", text: "Outside the analysed part of the clip" }
+    : calibrated
+      ? { tone: "text-primary", dot: "bg-primary", text: "Camera calibrated: players placed on the pitch" }
+      : { tone: "text-warn", dot: "bg-warn", text: "Camera not calibrated on this frame: pitch view paused" };
   return (
-    <Section icon={Eye} title="Live metrics" right={<span className="text-[10px] text-subtle">{visible} visible · observed only</span>}>
-      {!calibrated ? (
-        <p className="text-xs text-warn">This frame is not calibrated. Metrics require pitch coordinates.</p>
-      ) : (
-        <div className="grid grid-cols-2 gap-2">
-          {shapes.map((sh) => (
-            <div key={sh.team} className="rounded-xl border border-line bg-bg/50 p-2.5">
-              <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium">
-                <span className="size-2 rounded-full" style={{ background: settings.teamColors[sh.team] }} />
-                Team {sh.team}
-                <span className="ml-auto font-mono text-[10px] text-subtle">{sh.visible} vis.</span>
-              </div>
-              <dl className="space-y-0.5 font-mono text-[11px]">
-                <Row k="Width" v={fmt(sh.width)} />
-                <Row k="Depth" v={fmt(sh.depth)} />
-                <Row k="Last line" v={sh.defensiveLineX === null ? "—" : `x ${sh.defensiveLineX.toFixed(1)}`} />
-                <Row k="Shape" v={sh.formation ?? "n/a"} />
-              </dl>
-            </div>
+    <Section icon={Eye} title="Pitch view">
+      <p className={cn("flex items-center gap-2 text-xs", state.tone)}>
+        <span className={cn("size-2 shrink-0 rounded-full", state.dot)} />
+        {state.text}
+      </p>
+      <p className="mt-2 flex items-center gap-2 text-[11px] leading-snug text-subtle">
+        <span className="size-3 shrink-0 rounded-full border border-dashed border-white/70" />
+        Dashed outline: position bridged over a short detection gap.
+      </p>
+      {notes.length > 0 && (
+        <ul className="mt-3 space-y-1.5">
+          {notes.map((n) => (
+            <li key={n} className="flex gap-2 text-[11px] leading-snug text-muted">
+              <span className="mt-1.5 size-1 shrink-0 rounded-full bg-subtle" />
+              {n}
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </Section>
-  );
-}
-
-function Row({ k, v }: { k: string; v: string }) {
-  return (
-    <div className="flex justify-between">
-      <dt className="text-subtle">{k}</dt>
-      <dd className="text-fg">{v}</dd>
-    </div>
   );
 }
 
@@ -285,13 +385,13 @@ function SelectedPlayer({
           <dt className="text-subtle">seen</dt>
           <dd>{track.frames_observed}f</dd>
         </div>
-        <div className="rounded-lg bg-bg/50 py-1.5">
-          <dt className="text-subtle">distance</dt>
-          <dd>{track.distance_m === null ? "—" : `${track.distance_m.toFixed(0)}m`}</dd>
-        </div>
         <button className="rounded-lg bg-bg/50 py-1.5 hover:bg-white/10" onClick={() => onSeek(track.first_seen)}>
           <dt className="text-subtle">first</dt>
           <dd>{track.first_seen.toFixed(1)}s</dd>
+        </button>
+        <button className="rounded-lg bg-bg/50 py-1.5 hover:bg-white/10" onClick={() => onSeek(track.last_seen)}>
+          <dt className="text-subtle">last</dt>
+          <dd>{track.last_seen.toFixed(1)}s</dd>
         </button>
       </dl>
       <div className="text-[11px] uppercase tracking-wider text-subtle">Assign team</div>
