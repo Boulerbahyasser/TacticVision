@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ChevronLeft, Download, FileJson, FileSpreadsheet, Film, FlaskConical, Image as ImageIcon, Keyboard, RotateCcw, Settings2, Square } from "lucide-react";
+import { AlertTriangle, ChevronLeft, Download, FileJson, FileSpreadsheet, Film, FlaskConical, Image as ImageIcon, Keyboard, Presentation, RotateCcw, Settings2, Square } from "lucide-react";
 import type { TacticalData, TeamId } from "@/types/tactical";
 import { LogoMark } from "@/components/brand/logo";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +21,7 @@ import { VideoPanel } from "./video-panel";
 import { TacticalPitch, type TacticalPitchHandle } from "./tactical-pitch";
 import { Timeline } from "./timeline";
 import { TacticalSidebar } from "./tactical-sidebar";
+import { PresentationControls, PresentationHeader, usePresentation } from "./presentation";
 
 interface Props {
   data: TacticalData;
@@ -78,6 +79,9 @@ export function Workspace({ data, videoSrc, title, onTeamOverride }: Props) {
   const [annotationColor, setAnnotationColor] = useState("#FACC15");
   const [error, setError] = useState<string | null>(null);
   const [showKeys, setShowKeys] = useState(false);
+  const boardRef = useRef<HTMLDivElement>(null);
+  const presentation = usePresentation({ video, engine, moments: board.moments, container: boardRef });
+  const presenting = presentation.active;
 
   useEffect(() => saveLocal("tv:settings", settings), [settings]);
 
@@ -117,7 +121,7 @@ export function Workspace({ data, videoSrc, title, onTeamOverride }: Props) {
   // keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!video) return;
+      if (!video || presenting) return; // presentation mode has its own keys
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement)?.isContentEditable) return;
       if (e.key === " " || e.key === "k") {
@@ -135,7 +139,7 @@ export function Workspace({ data, videoSrc, title, onTeamOverride }: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [video, data.fps, data.duration]);
+  }, [video, presenting, data.fps, data.duration]);
 
   const addAnnotation = useCallback(
     (a: Omit<Annotation, "id" | "t">) => updateBoard((b) => ({ ...b, annotations: [...b.annotations, { ...a, id: crypto.randomUUID(), t: video?.currentTime ?? 0 }] })),
@@ -208,6 +212,15 @@ export function Workspace({ data, videoSrc, title, onTeamOverride }: Props) {
               <span className="size-2 animate-pulse rounded-full bg-danger" /> <Square className="fill-current" /> Stop recording
             </Button>
           )}
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => presentation.start(0)}
+            disabled={board.moments.length === 0 || !!recording}
+            title={board.moments.length ? "Present the key moments full screen" : "Mark key moments first (sidebar → Key moments)"}
+          >
+            <Presentation /> Present
+          </Button>
           <Dropdown>
             <DropdownTrigger asChild>
               <Button size="sm" variant="secondary">
@@ -300,7 +313,16 @@ export function Workspace({ data, videoSrc, title, onTeamOverride }: Props) {
                 onError={setError}
               />
             </div>
-            <div className="aspect-[113/86] xl:aspect-auto xl:min-h-0">
+            {/* The same board element goes full screen while presenting (no remount: the canvas keeps its state). */}
+            <div
+              ref={boardRef}
+              className={
+                presenting
+                  ? "fixed inset-0 z-50 grid grid-rows-[auto_minmax(0,1fr)_auto] gap-4 bg-bg p-4 sm:p-6"
+                  : "aspect-[113/86] xl:aspect-auto xl:min-h-0"
+              }
+            >
+              {presenting && <PresentationHeader p={presentation} />}
               <TacticalPitch
                 ref={pitchRef}
                 bus={bus}
@@ -310,12 +332,13 @@ export function Workspace({ data, videoSrc, title, onTeamOverride }: Props) {
                 selectedTrack={selectedTrack}
                 onSelectTrack={setSelectedTrack}
                 annotations={annotations}
-                annotationTool={annotationTool}
+                annotationTool={presenting ? null : annotationTool}
                 annotationColor={annotationColor}
                 annotationPinned={annotationPinned}
                 onAddAnnotation={addAnnotation}
                 onDrawStart={() => pauseVideo(video)}
               />
+              {presenting && <PresentationControls p={presentation} moments={board.moments} />}
             </div>
           </div>
           <Timeline engine={engine} video={video} data={data} moments={board.moments} />

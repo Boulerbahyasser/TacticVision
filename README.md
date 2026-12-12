@@ -258,9 +258,12 @@ Pitch coordinates: `x ∈ [0, 105]` from the left goal line, `y ∈ [0, 68]` fro
 
 ## Limitations (honest status)
 
-- **Calibration needs one manual anchor** (≥ 4 clicks) per continuous camera shot unless you supply a
-  pitch-keypoint model. Fully automatic calibration is implemented as an integration point
-  (`KeypointCalibrator`) but no keypoint weights are bundled.
+- **Automatic calibration is optional and not perfect.** With `models/pitch-keypoints.pt` present (a
+  third-party 29-point YOLO11-pose model trained on SoccerNet, not bundled: see `models/README.md`), the
+  pipeline calibrates frames by itself; it needs ≥ 4 confident landmarks, so close-ups and mid-pitch
+  shots often fail. **Manual anchors always take priority**: the model only fills frames they do not reach.
+  Check the keypoint map on your clip with `docker compose exec backend python scripts/check_keypoint_map.py`.
+  Without the model, calibration needs one manual anchor (≥ 4 clicks) per continuous camera shot.
 - **Scene cuts / replays / close-ups** break calibration (frames become uncalibrated) until the next anchor.
 - **Scoreboard/overlay graphics** are static in the image and can bias camera-motion estimation if they
   dominate the textured area; the line refinement usually corrects this, but not always.
@@ -279,8 +282,7 @@ Pitch coordinates: `x ∈ [0, 105]` from the left goal line, `y ∈ [0, 68]` fro
 
 ## Remaining work / roadmap
 
-1. Bundle-free automatic calibration: train/obtain a pitch-keypoint model and add a JSON config (format in
-   `sample-data/pitch-keypoints.example.json`).
+1. Train our own pitch-keypoint model on a dataset with a clear licence (replacing the third-party weights).
 2. Football-specific detector weights (players/goalkeepers/referees/ball) and a better ball tracker
    (interpolation over short gaps, height estimation).
 3. Re-identification across cuts and longer occlusions; jersey-number OCR.

@@ -111,3 +111,60 @@ def propagate_calibration(
                     break
                 k = nk
     return best
+
+
+def homography_distance_m(H_a: np.ndarray, H_b: np.ndarray, image_size: tuple[int, int]) -> float:
+    """Median pitch distance (metres) between two image->pitch homographies over the playing area of the image."""
+    from .homography import project_points
+
+    w, h = image_size
+    xs, ys = np.meshgrid(np.linspace(0.05 * w, 0.95 * w, 12), np.linspace(h / 3, 0.95 * h, 8))
+    grid = np.stack([xs.ravel(), ys.ravel()], axis=1)
+    d = np.linalg.norm(project_points(H_a, grid) - project_points(H_b, grid), axis=1)
+    return float(np.nanmedian(d)) if np.isfinite(d).any() else float("inf")
+
+
+def consistent_anchors(
+    motions: list[np.ndarray | None],
+    anchors: dict[int, Anchor],
+    image_size: tuple[int, int],
+    window: int,
+    tol_m: float = 3.0,
+) -> dict[int, Anchor]:
+    """Keep only the automatic anchors that agree with their neighbours.
+
+    Each anchor is carried (through the measured camera motion) to the other anchors within
+    `window` frames; it is kept when it lands within `tol_m` of at least half of them. A wrong
+    keypoint fit (swapped landmarks, all points bunched in one area of the pitch) disagrees with
+    the others and is dropped. Anchors with no reachable neighbour are dropped too: a single
+    unconfirmed detection is not trusted.
+    """
+    keep: dict[int, Anchor] = {}
+    for i, a in anchors.items():
+        prop = propagate_calibration(motions, {i: a}, max_steps=window, image_size=image_size)
+        agree = total = 0
+        for j, b in anchors.items():
+            if j == i or abs(j - i) > window or not prop[j].valid or prop[j].H is None:
+                continue
+            total += 1
+            agree += homography_distance_m(prop[j].H, b.H, image_size) < tol_m
+        if total and agree / total >= 0.5:
+            keep[i] = a
+    return keep
+
+
+def fill_gaps(primary: list[FrameCalibration], fallback: list[FrameCalibration]) -> tuple[list[FrameCalibration], int]:
+    """Keep every valid `primary` frame; use `fallback` only where `primary` has no calibration.
+
+    Used to keep the user's manual calibration authoritative: the automatic (keypoint-model)
+    calibration only fills frames the manual anchors could not reach. Returns (merged, n_filled).
+    """
+    merged: list[FrameCalibration] = []
+    filled = 0
+    for p, f in zip(primary, fallback):
+        if not p.valid and f.valid:
+            merged.append(f)
+            filled += 1
+        else:
+            merged.append(p)
+    return merged, filled

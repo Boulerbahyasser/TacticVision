@@ -242,6 +242,7 @@ function ConfigureAndProcess({ videoId, health, onDone }: { videoId: string; hea
   const [conf, setConf] = useState(0.3);
   const [starting, setStarting] = useState(false);
   const maxClip = health?.limits.max_clip_seconds ?? DEFAULT_MAX_CLIP;
+  const autoCalib = health?.capabilities.keypoint_calibrator === true;
 
   const refresh = useCallback(async () => {
     try {
@@ -363,7 +364,9 @@ function ConfigureAndProcess({ videoId, health, onDone }: { videoId: string; hea
           <CardTitle className="flex items-center gap-2">
             <Ruler className="size-4 text-primary" /> Pitch calibration
           </CardTitle>
-          <Badge variant={rec.calibration.length ? "success" : "warn"}>{rec.calibration.length ? `${rec.calibration.length} anchor(s)` : "required for 2D positions"}</Badge>
+          <Badge variant={rec.calibration.length ? "success" : autoCalib ? "info" : "warn"}>
+            {rec.calibration.length ? `${rec.calibration.length} anchor(s)` : autoCalib ? "automatic (AI model)" : "required for 2D positions"}
+          </Badge>
         </CardHeader>
         <CardContent>
           <p className="mb-4 text-sm text-muted">
@@ -371,6 +374,13 @@ function ConfigureAndProcess({ videoId, health, onDone }: { videoId: string; hea
             drawn over the frame so you can check the fit. During analysis the calibration follows camera pans/zooms via optical flow and is corrected
             against the detected pitch lines; frames where this fails are marked uncalibrated rather than guessed.
           </p>
+          {autoCalib && (
+            <p className="mb-4 rounded-lg border border-accent/30 bg-accent/10 px-3 py-2 text-sm text-accent">
+              Automatic calibration is on: a pitch-keypoint model finds the pitch landmarks by itself, so you can start the analysis without clicking.
+              Manual points are optional and always take priority — add some if the 2D positions look wrong; the model then only fills the frames
+              your calibration does not reach.
+            </p>
+          )}
           <CalibrationEditor
             videoSrc={api.streamUrl(rec.id)}
             videoSize={{ width: rec.metadata.width, height: rec.metadata.height }}
@@ -385,7 +395,7 @@ function ConfigureAndProcess({ videoId, health, onDone }: { videoId: string; hea
       <Card className={cn(busy && "glow-primary")}>
         <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 flex-1">
-            <ProcessingStatus rec={rec} />
+            <ProcessingStatus rec={rec} autoCalib={autoCalib} />
             {error && <p className="mt-2 text-xs text-danger">{error}</p>}
           </div>
           <div className="flex shrink-0 gap-2">
@@ -414,13 +424,19 @@ function ConfigureAndProcess({ videoId, health, onDone }: { videoId: string; hea
   );
 }
 
-function ProcessingStatus({ rec }: { rec: VideoRecord }) {
+function ProcessingStatus({ rec, autoCalib }: { rec: VideoRecord; autoCalib: boolean }) {
   const j = rec.job;
   if (j.status === "uploaded")
     return (
       <div>
         <div className="font-medium">Ready to analyse</div>
-        <div className="text-sm text-muted">{rec.calibration.length ? "Calibration set." : "No calibration yet — players will be detected and tracked, but not placed on the pitch."}</div>
+        <div className="text-sm text-muted">{rec.calibration.length
+            ? autoCalib
+              ? "Manual calibration set (the AI model fills the frames it does not reach)."
+              : "Calibration set."
+            : autoCalib
+              ? "Automatic calibration (AI model) — no manual points needed."
+              : "No calibration yet — players will be detected and tracked, but not placed on the pitch."}</div>
       </div>
     );
   if (j.status === "failed")

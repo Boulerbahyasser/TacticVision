@@ -47,6 +47,10 @@ services:
       TACTIVISION_BALL_IMGSZ: ${TACTIVISION_BALL_IMGSZ:-2560}
       TACTIVISION_BALL_EVERY_N: ${TACTIVISION_BALL_EVERY_N:-2}
       TACTIVISION_MAX_UPLOAD_MB: ${TACTIVISION_MAX_UPLOAD_MB:-500}
+      # automatic calibration: used when ./models/pitch-keypoints.pt exists (see models/README.md);
+      # manual anchors always take priority. Set the model to empty to turn it off.
+      TACTIVISION_PITCH_KEYPOINT_MODEL: ${TACTIVISION_PITCH_KEYPOINT_MODEL-/models/pitch-keypoints.pt}
+      TACTIVISION_PITCH_KEYPOINT_CONFIG: ${TACTIVISION_PITCH_KEYPOINT_CONFIG-/app/app/vision/calibration/keypoint_maps/soccana29.json}
     volumes:
       - media-data:/data # uploaded videos, thumbnails, analysis JSON (+ .secret_key if not set above)
       # custom detector weights: put them in ./models and set TACTIVISION_DETECTOR_MODEL=/models/best.pt

@@ -6,6 +6,7 @@ import json
 import logging
 import threading
 from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 
@@ -55,12 +56,28 @@ def detector_status(model: str) -> tuple[bool, str | None]:
     return True, None
 
 
-def get_keypoint_calibrator(settings: Settings):  # noqa: ANN201
-    if not (settings.pitch_keypoint_model and settings.pitch_keypoint_config):
-        return None
+def keypoint_model_configured(settings: Settings) -> bool:
+    """True when automatic calibration is set up AND its files exist (otherwise: manual calibration only)."""
+    m, c = settings.pitch_keypoint_model, settings.pitch_keypoint_config
+    return bool(m and c and Path(m).is_file() and Path(c).is_file())
+
+
+@lru_cache(maxsize=2)
+def _load_keypoint_calibrator(model: str, config: str, device: str):  # noqa: ANN202
     from ..vision.calibration.keypoint_calibrator import KeypointCalibrator
 
-    return KeypointCalibrator(settings.pitch_keypoint_model, settings.pitch_keypoint_config, resolve_device(settings.detector_device))
+    return KeypointCalibrator(model, config, device)
+
+
+def get_keypoint_calibrator(settings: Settings):  # noqa: ANN201
+    """The automatic calibrator, or None. Never fails the analysis: manual calibration is the fallback."""
+    if not keypoint_model_configured(settings):
+        return None
+    try:
+        return _load_keypoint_calibrator(settings.pitch_keypoint_model, settings.pitch_keypoint_config, resolve_device(settings.detector_device))
+    except Exception:
+        log.exception("pitch keypoint model could not be loaded; using manual calibration only")
+        return None
 
 
 def make_runner(store: VideoStore, settings: Settings):  # noqa: ANN201

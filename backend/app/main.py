@@ -17,7 +17,7 @@ from .api.auth import router as auth_router
 from .api.videos import router as videos_router
 from .core.config import Settings, get_settings
 from .db import Database
-from .services.analysis import detector_status, make_runner
+from .services.analysis import detector_status, keypoint_model_configured, make_runner
 from .services.auth import AuthService, resolve_secret
 from .services.jobs import JobManager
 from .services.media import ffmpeg_exe
@@ -81,7 +81,7 @@ def create_app(settings: Settings | None = None, runner=None) -> FastAPI:  # noq
                 "detector_error": err,
                 "tracker": "ByteTrack",
                 "ffmpeg_available": ffmpeg_exe() is not None,
-                "keypoint_calibrator": bool(settings.pitch_keypoint_model and settings.pitch_keypoint_config),
+                "keypoint_calibrator": keypoint_model_configured(settings),
                 "device": resolve_device(settings.detector_device) if ok else "n/a",
             },
             "auth": {"registration_open": settings.allow_registration},

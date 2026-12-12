@@ -31,7 +31,7 @@ from ..services.tactics import summarize
 from .calibration.camera_motion import CameraMotionEstimator
 from .calibration.homography import HomographyFit
 from .calibration.line_refinement import LineMask, LineRefiner, detect_line_mask
-from .calibration.propagation import Anchor, propagate_calibration
+from .calibration.propagation import Anchor, consistent_anchors, fill_gaps, propagate_calibration
 from .classification.team_classifier import TeamClassifier
 from .gap_fill import fill_ball_gaps, fill_player_gaps
 from .detection.detector import Detection, Detector
@@ -70,7 +70,7 @@ class PipelineOptions:
     end: float
     stride: int = 1
     max_propagation_seconds: float = 45.0
-    keypoint_every_n: int = 10
+    keypoint_every_n: int = 5  # automatic anchors close enough together to cross-check each other
     line_refinement: bool = True
     # Short detection gaps (occlusion, blur) are bridged so dots do not blink on the 2D pitch.
     player_gap_fill_seconds: float = 0.6
@@ -186,12 +186,10 @@ class AnalysisPipeline:
             raise RuntimeError("No frames could be decoded from the selected clip.")
 
         progress(0.92, "Calibrating & projecting")
-        # Manual anchors override model anchors on the same frame.
         pos_of = {r.frame_index: k for k, r in enumerate(raw)}
-        all_anchors: dict[int, Anchor] = dict(model_anchors)
-        for fi, a in anchor_frames.items():
-            if fi in pos_of:
-                all_anchors[pos_of[fi]] = Anchor(a.fit.H, a.fit.reprojection_error_m, "manual")
+        manual_anchors: dict[int, Anchor] = {
+            pos_of[fi]: Anchor(a.fit.H, a.fit.reprojection_error_m, "manual") for fi, a in anchor_frames.items() if fi in pos_of
+        }
         max_steps = max(1, int(opts.max_propagation_seconds * fps / opts.stride))
         refiner = LineRefiner()
 
@@ -202,9 +200,18 @@ class AnalysisPipeline:
             r = refiner.refine(lm, H, (width, height))
             return (r.H, r.error_m) if r is not None else None
 
-        calib = propagate_calibration(
-            motions, all_anchors, max_steps=max_steps, image_size=(width, height), refine=refine if opts.line_refinement else None
-        )
+        def propagate(anchors: dict[int, Anchor]) -> list:
+            return propagate_calibration(motions, anchors, max_steps=max_steps, image_size=(width, height), refine=refine if opts.line_refinement else None)
+
+        # The user's manual calibration is authoritative; the keypoint model only fills the frames
+        # it does not reach (or does everything when there is no manual anchor).
+        calib = propagate(manual_anchors)
+        n_from_manual = sum(1 for c in calib if c.valid)
+        n_from_model = 0
+        # Automatic anchors must agree with each other (through the camera motion) within ±2 s.
+        trusted = consistent_anchors(motions, model_anchors, (width, height), window=max(1, int(2.0 * fps / opts.stride))) if model_anchors else {}
+        if trusted and n_from_manual < len(calib):
+            calib, n_from_model = fill_gaps(calib, propagate(trusted))
         n_refined = sum(1 for c in calib if c.refined)
 
         progress(0.95, "Classifying teams")
@@ -281,10 +288,17 @@ class AnalysisPipeline:
             "detector": getattr(self.detector, "name", type(self.detector).__name__),
             "tracker": "ByteTrack (ultralytics)",
             "team_classifier": "jersey colour k-means (CIE-Lab)",
-            "calibration": "keypoint model + propagation" if self.keypoint_calibrator else "manual anchors + optical-flow propagation + pitch-line refinement",
+            "calibration": (
+                "manual anchors first, pitch-keypoint model for the rest + optical-flow propagation + pitch-line refinement"
+                if self.keypoint_calibrator
+                else "manual anchors + optical-flow propagation + pitch-line refinement"
+            ),
             "stride": opts.stride,
-            "manual_anchors": len(anchor_frames),
+            "manual_anchors": len(manual_anchors),
             "model_anchors": len(model_anchors),
+            "model_anchors_kept": len(trusted),
+            "frames_calibrated_from_manual": n_from_manual,
+            "frames_calibrated_from_model": n_from_model,
             "line_refined_frames": n_refined,
             "gap_filled_player_observations": filled_players,
             "gap_filled_ball_frames": filled_ball,
