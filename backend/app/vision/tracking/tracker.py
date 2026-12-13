@@ -6,10 +6,12 @@ The tracker is decoupled from the detector: any list of `Detection`s can be trac
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import dist
 from types import SimpleNamespace
 
 import numpy as np
 
+from ..projection.projector import foot_point, project_foot_points
 from ..detection.detector import PERSON_CLASSES, Detection
 
 _CLS_IDS = {c: i for i, c in enumerate(PERSON_CLASSES)}
@@ -81,31 +83,82 @@ class ByteTrackTracker:
         return tracked
 
 
+Point = tuple[float, float]
+
+
+@dataclass
+class _Candidate:
+    detection: Detection
+    pixel: Point
+    pitch: Point | None
+    near_player: bool
+
+
 class BallTracker:
-    """Picks the single most plausible ball detection per frame with simple motion gating."""
+    """Resolve competing ball proposals after camera calibration, using both time directions."""
 
-    def __init__(self, max_jump_px: float = 250.0, max_missing: int = 10) -> None:
-        self.max_jump_px = max_jump_px
-        self.max_missing = max_missing
-        self._last: tuple[float, float] | None = None
-        self._missing = 0
+    def select(
+        self,
+        rows: list[list[Detection]],
+        times: list[float],
+        transforms: list[np.ndarray | None],
+        size: tuple[int, int],
+        feet: list[list[Point]],
+    ) -> list[Detection | None]:
+        width, height = size
+        frames: list[list[_Candidate]] = []
+        for balls, H, players in zip(rows, transforms, feet):
+            pixels = [foot_point(b.bbox) for b in balls]
+            positions = project_foot_points(H, pixels)
+            people = project_foot_points(H, players) if balls else []
+            candidates = []
+            for b, xy, pos in zip(balls, pixels, positions):
+                if H is not None and pos is None:
+                    continue
+                close = pos is not None and any(p and dist(p, pos) < 3 for p in people)
+                candidates.append(_Candidate(b, xy, pos, close))
+            frames.append(candidates)
 
-    def update(self, detections: list[Detection]) -> Detection | None:
-        balls = [d for d in detections if d.cls == "ball"]
-        if not balls:
-            self._missing += 1
-            if self._missing > self.max_missing:
-                self._last = None
-            return None
+        def neighbours(i: int, window: float):
+            for direction in (-1, 1):
+                j = i + direction
+                while 0 <= j < len(times) and abs(times[j] - times[i]) <= window:
+                    yield j, abs(times[j] - times[i])
+                    j += direction
 
-        def centre(d: Detection) -> tuple[float, float]:
-            return ((d.bbox[0] + d.bbox[2]) / 2, (d.bbox[1] + d.bbox[3]) / 2)
+        def artifact(i: int, a: _Candidate) -> bool:
+            # Persistent screen graphics near the edges or unattended painted spots
+            # fixed in pitch coordinates despite camera motion.
+            x, y = a.pixel
+            edge = min(x / width, 1 - x / width, y / height, 1 - y / height) < 0.12
+            fixed_screen, fixed_pitch = [times[i]], [times[i]]
+            for j, _ in neighbours(i, 1.25):
+                if edge and not a.near_player and any(dist(a.pixel, b.pixel) < max(2, width * 0.002) for b in frames[j]):
+                    fixed_screen.append(times[j])
+                if a.pitch and not a.near_player and any(
+                    b.pitch and not b.near_player and dist(a.pitch, b.pitch) < 1.25 for b in frames[j]
+                ):
+                    fixed_pitch.append(times[j])
+            return any(len(ts) >= 4 and max(ts) - min(ts) >= 0.6 for ts in (fixed_screen, fixed_pitch))
 
-        if self._last is not None:
-            gate = self.max_jump_px * (1 + self._missing)
-            near = [b for b in balls if np.hypot(centre(b)[0] - self._last[0], centre(b)[1] - self._last[1]) <= gate]
-            balls = near or balls
-        best = max(balls, key=lambda d: d.confidence)
-        self._last = centre(best)
-        self._missing = 0
-        return best
+        clean = [[a for a in row if not artifact(i, a)] for i, row in enumerate(frames)]
+
+        def compatible(a: _Candidate, b: _Candidate, dt: float) -> bool:
+            if a.pitch and b.pitch:
+                return dist(a.pitch, b.pitch) <= 1 + 38 * dt
+            return dist(a.pixel, b.pixel) <= width * (0.01 + 0.5 * dt)
+
+        output = []
+        for i, row in enumerate(clean):
+            ranked = []
+            for a in row:
+                support = sum(
+                    any(compatible(a, b, dt) for b in clean[j])
+                    for j, dt in neighbours(i, 0.5)
+                )
+                # Weak proposals need corroboration. Do not inflate detector confidence.
+                conf = a.detection.confidence
+                if support >= 2 or (support and conf >= 0.25) or conf >= 0.6:
+                    ranked.append((conf + 0.12 * min(support, 4), a.detection))
+            output.append(max(ranked, key=lambda pair: pair[0])[1] if ranked else None)
+        return output

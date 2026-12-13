@@ -56,7 +56,7 @@ class Settings:
     detector_imgsz: int = 1280
     detector_device: str = "auto"
     player_confidence: float = 0.3
-    ball_confidence: float = 0.2
+    ball_confidence: float = 0.045
     # Dedicated ball detector (empty = use the main model). See YoloDetector.
     ball_model: str | None = "yolo11m.pt"
     ball_imgsz: int = 2560
@@ -100,7 +100,7 @@ def get_settings() -> Settings:
         detector_imgsz=_env_int("TACTIVISION_DETECTOR_IMGSZ", 1280),
         detector_device=os.environ.get("TACTIVISION_DEVICE", "auto"),
         player_confidence=_env_float("TACTIVISION_PLAYER_CONFIDENCE", 0.3),
-        ball_confidence=_env_float("TACTIVISION_BALL_CONFIDENCE", 0.2),
+        ball_confidence=_env_float("TACTIVISION_BALL_CONFIDENCE", 0.045),
         ball_model=os.environ.get("TACTIVISION_BALL_MODEL", "yolo11m.pt") or None,
         ball_imgsz=_env_int("TACTIVISION_BALL_IMGSZ", 2560),
         ball_every_n=_env_int("TACTIVISION_BALL_EVERY_N", 2),

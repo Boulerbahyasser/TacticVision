@@ -58,7 +58,7 @@ class _RawFrame:
     frame_index: int
     timestamp: float
     tracks: list
-    ball: Detection | None
+    balls: list[Detection]
     motion_valid: bool
     motion_inliers: int
     detections: int
@@ -74,7 +74,7 @@ class PipelineOptions:
     line_refinement: bool = True
     # Short detection gaps (occlusion, blur) are bridged so dots do not blink on the 2D pitch.
     player_gap_fill_seconds: float = 0.6
-    ball_gap_fill_seconds: float = 4.0  # the ball is often hidden under a dribbling player
+    ball_gap_fill_seconds: float = 0.5
     extra_meta: dict = field(default_factory=dict)
 
 
@@ -125,7 +125,6 @@ class AnalysisPipeline:
                 raise RuntimeError("Selected clip contains no frames.")
 
             tracker = ByteTrackTracker(frame_rate=fps / opts.stride)
-            ball_tracker = BallTracker()
             self.motion.reset()
 
             raw: list[_RawFrame] = []
@@ -159,7 +158,7 @@ class AnalysisPipeline:
 
                 dets = self.detector.detect(frame)
                 tracked = tracker.update(dets)
-                ball = ball_tracker.update(dets)
+                balls = [d for d in dets if d.cls == "ball"]
                 for t in tracked:
                     self.teams.observe(t.track_id, frame, t.bbox, t.cls)
 
@@ -173,7 +172,7 @@ class AnalysisPipeline:
                     if fit is not None:
                         model_anchors[len(raw)] = Anchor(fit.H, fit.reprojection_error_m, "keypoint_model")
 
-                raw.append(_RawFrame(fi, ts, tracked, ball, est.valid, est.inliers, len(dets)))
+                raw.append(_RawFrame(fi, ts, tracked, balls, est.valid, est.inliers, len(dets)))
                 done = len(raw) / n_wanted
                 elapsed = time.time() - t0
                 eta = elapsed / done * (1 - done) if done > 0 else 0
@@ -219,7 +218,12 @@ class AnalysisPipeline:
 
         frames: list[FrameData] = []
         tracking_frames: list[dict] = []
-        for r, c in zip(raw, calib):
+        selected = BallTracker().select(
+            [r.balls for r in raw], [r.timestamp for r in raw],
+            [c.H if c.valid else None for c in calib], (width, height),
+            [[foot_point(t.bbox) for t in r.tracks] for r in raw],
+        )
+        for r, c, ball in zip(raw, calib, selected):
             feet = [foot_point(t.bbox) for t in r.tracks]
             pitch = project_foot_points(c.H if c.valid else None, feet)
             players = []
@@ -238,12 +242,12 @@ class AnalysisPipeline:
                     )
                 )
             ball_obs = None
-            if r.ball is not None:
-                bp = project_foot_points(c.H if c.valid else None, [foot_point(r.ball.bbox)])[0]
+            if ball is not None:
+                bp = project_foot_points(c.H if c.valid else None, [foot_point(ball.bbox)])[0]
                 ball_obs = BallObservation(
-                    bbox=tuple(round(v, 1) for v in r.ball.bbox),  # type: ignore[arg-type]
+                    bbox=tuple(round(v, 1) for v in ball.bbox),  # type: ignore[arg-type]
                     pitch_position=PitchPosition(x=round(bp[0], 2), y=round(bp[1], 2)) if bp else None,
-                    confidence=round(r.ball.confidence, 3),
+                    confidence=round(ball.confidence, 3),
                 )
             frames.append(
                 FrameData(
@@ -267,7 +271,7 @@ class AnalysisPipeline:
                     "calibration_line_refined": c.refined,
                     "homography": c.H.round(8).tolist() if c.valid and c.H is not None else None,
                     "tracks": [{"track_id": t.track_id, "bbox": [round(v, 1) for v in t.bbox], "confidence": round(t.confidence, 3), "class": t.cls} for t in r.tracks],
-                    "ball": {"bbox": [round(v, 1) for v in r.ball.bbox], "confidence": round(r.ball.confidence, 3)} if r.ball else None,
+                    "ball": {"bbox": [round(v, 1) for v in ball.bbox], "confidence": round(ball.confidence, 3)} if ball else None,
                 }
             )
 

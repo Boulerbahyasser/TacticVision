@@ -12,6 +12,7 @@ is calibrated; we never invent a position on a frame the camera calibration reje
 
 from __future__ import annotations
 
+from math import hypot
 from typing import Optional, Sequence
 
 from ..models.tactical import BallObservation, FrameData, PitchPosition, PlayerObservation
@@ -84,6 +85,11 @@ def fill_ball_gaps(frames: list[FrameData], max_gap: int) -> int:
     for i, j in _gaps(present, max_gap):
         a, b = frames[i].ball, frames[j].ball
         assert a is not None and b is not None
+        if a.pitch_position and b.pitch_position:
+            dx = a.pitch_position.x - b.pitch_position.x
+            dy = a.pitch_position.y - b.pitch_position.y
+            if hypot(dx, dy) > 1 + 38 * (frames[j].timestamp - frames[i].timestamp):
+                continue
         calibrated = _span_calibrated(frames, i, j)
         for k in range(i + 1, j):
             t = (k - i) / (j - i)

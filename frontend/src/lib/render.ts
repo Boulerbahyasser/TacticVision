@@ -83,18 +83,18 @@ export function drawPitchBase(ctx: CanvasRenderingContext2D, vp: PitchViewport, 
   const [x0, y0] = pitchToPx(vp, -vp.padding, -vp.padding);
   const [x1, y1] = pitchToPx(vp, PITCH_LENGTH + vp.padding, PITCH_WIDTH + vp.padding);
   const grad = ctx.createLinearGradient(0, y0, 0, y1);
-  grad.addColorStop(0, "#14532d");
-  grad.addColorStop(1, "#0e3a22");
+  grad.addColorStop(0, "#167451");
+  grad.addColorStop(1, "#084637");
   ctx.fillStyle = grad;
   roundRect(ctx, x0, y0, x1 - x0, y1 - y0, 10);
   ctx.fill();
   // mowing stripes
-  ctx.fillStyle = "rgba(255,255,255,0.035)";
+  ctx.fillStyle = "rgba(208,255,222,0.06)";
   for (let i = 0; i < 14; i += 2) {
     const [sx, sy] = pitchToPx(vp, (i * PITCH_LENGTH) / 14, 0);
     ctx.fillRect(sx, sy, (PITCH_LENGTH / 14) * vp.scale, PITCH_WIDTH * vp.scale);
   }
-  ctx.strokeStyle = "rgba(255,255,255,0.75)";
+  ctx.strokeStyle = "rgba(228,255,245,0.85)";
   ctx.lineWidth = Math.max(1, 0.2 * vp.scale);
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
@@ -108,10 +108,19 @@ export function drawPitchBase(ctx: CanvasRenderingContext2D, vp: PitchViewport, 
     if (pl.closed) ctx.closePath();
     ctx.stroke();
   }
+  // A soft edge keeps the touchlines distinct from the runoff.
+  const [left, top] = pitchToPx(vp, 0, 0);
+  const shade = ctx.createRadialGradient(w / 2, h / 2, 12 * vp.scale, w / 2, h / 2, 65 * vp.scale);
+  shade.addColorStop(0, "rgba(0,25,32,0)");
+  shade.addColorStop(1, "rgba(0,25,32,0.25)");
+  ctx.fillStyle = shade;
+  ctx.fillRect(left, top, PITCH_LENGTH * vp.scale, PITCH_WIDTH * vp.scale);
   // goals
   ctx.lineWidth = Math.max(1, 0.18 * vp.scale);
   for (const gx of [-PITCH.goalDepth, PITCH_LENGTH]) {
     const [gx0, gy0] = pitchToPx(vp, gx, PITCH_WIDTH / 2 - PITCH.goalWidth / 2);
+    ctx.fillStyle = "rgba(225,255,250,0.22)";
+    ctx.fillRect(gx0, gy0, PITCH.goalDepth * vp.scale, PITCH.goalWidth * vp.scale);
     ctx.strokeRect(gx0, gy0, PITCH.goalDepth * vp.scale, PITCH.goalWidth * vp.scale);
   }
   ctx.fillStyle = "rgba(255,255,255,0.8)";
@@ -163,7 +172,7 @@ const visible = (p: SampledPlayer, s: ViewSettings) => s.visibleTeams[p.team] !=
 
 export function drawTactical(ctx: CanvasRenderingContext2D, vp: PitchViewport, w: number, h: number, input: PitchDrawInput) {
   const { sample, settings: s, time } = input;
-  const R = Math.max(6, 1.05 * vp.scale);
+  const R = Math.max(s.showIds ? 8 : 6, 1.23 * vp.scale);
 
   if (!sample.frame) {
     banner(ctx, w, h, "Outside the analysed clip");
@@ -220,7 +229,7 @@ export function drawTactical(ctx: CanvasRenderingContext2D, vp: PitchViewport, w
   }
 
   // players
-  ctx.font = `600 ${Math.max(9, Math.round(R * 0.95))}px var(--font-mono-face), ui-monospace, monospace`;
+  ctx.font = "bold " + Math.max(10, Math.round(R * 1.08)) + "px Arial, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   for (const p of sample.players) {
@@ -234,6 +243,9 @@ export function drawTactical(ctx: CanvasRenderingContext2D, vp: PitchViewport, w
     ctx.fillStyle = c;
     ctx.fill();
     ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.fillStyle = "rgba(4,16,34,0.19)";
+    ctx.fill();
     ctx.lineWidth = p.role === "goalkeeper" ? 2.5 : 1.5;
     ctx.strokeStyle = p.role === "goalkeeper" ? "#F8FAFC" : "rgba(255,255,255,0.85)";
     if (!p.observed) ctx.setLineDash([3, 3]);
@@ -242,13 +254,17 @@ export function drawTactical(ctx: CanvasRenderingContext2D, vp: PitchViewport, w
     if (input.selectedTrack === p.track_id) {
       ctx.beginPath();
       ctx.arc(px, py, R + 5, 0, Math.PI * 2);
-      ctx.strokeStyle = "#38BDF8";
+      ctx.strokeStyle = "#FDE047";
       ctx.lineWidth = 2;
       ctx.stroke();
     }
-    if (s.showIds && R >= 7) {
-      ctx.fillStyle = "white";
-      ctx.fillText(String(p.track_id), px, py + 0.5);
+    if (s.showIds) {
+      const label = String(p.track_id);
+      ctx.strokeStyle = "rgba(3,12,30,0.82)";
+      ctx.lineWidth = 2;
+      ctx.strokeText(label, px, py + 0.5, R * 1.65);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillText(label, px, py + 0.5, R * 1.65);
     }
   }
   ctx.shadowBlur = 0;
@@ -259,7 +275,7 @@ export function drawTactical(ctx: CanvasRenderingContext2D, vp: PitchViewport, w
     const r = Math.max(4, 0.55 * vp.scale);
     ctx.globalAlpha = sample.ball.observed ? 1 : 0.55;
     ctx.shadowColor = "rgba(255,255,255,0.9)";
-    ctx.shadowBlur = 12;
+    ctx.shadowBlur = 4;
     ctx.beginPath();
     ctx.arc(bx, by, r, 0, Math.PI * 2);
     ctx.fillStyle = "#FFFFFF";

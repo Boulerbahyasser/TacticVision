@@ -25,8 +25,8 @@ export function PitchSvg({
     <svg viewBox={`${-padding} ${-padding} ${L + padding * 2} ${W + padding * 2}`} className={className} preserveAspectRatio="xMidYMid meet" {...rest}>
       <defs>
         <linearGradient id={`turf-${id}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#14532d" />
-          <stop offset="1" stopColor="#0f3d24" />
+          <stop offset="0" stopColor="#167451" />
+          <stop offset="1" stopColor="#084637" />
         </linearGradient>
         <radialGradient id={`vig-${id}`} cx="0.5" cy="0.5" r="0.75">
           <stop offset="0.6" stopColor="black" stopOpacity="0" />
@@ -36,7 +36,7 @@ export function PitchSvg({
       <rect x={-padding} y={-padding} width={L + padding * 2} height={W + padding * 2} rx={2.5} fill={`url(#turf-${id})`} />
       {stripes &&
         Array.from({ length: 14 }).map((_, i) =>
-          i % 2 === 0 ? <rect key={i} x={(i * L) / 14} y={0} width={L / 14} height={W} fill="white" opacity={0.035} /> : null,
+          i % 2 === 0 ? <rect key={i} x={(i * L) / 14} y={0} width={L / 14} height={W} fill="white" opacity={0.06} /> : null,
         )}
       <rect x={-padding} y={-padding} width={L + padding * 2} height={W + padding * 2} rx={2.5} fill={`url(#vig-${id})`} />
 

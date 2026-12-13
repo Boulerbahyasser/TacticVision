@@ -46,3 +46,11 @@ def test_ball_gap_is_bridged():
     assert fill_ball_gaps(frames, max_gap=1) == 1
     assert frames[1].ball is not None and frames[1].ball.observed is False
     assert frames[1].ball.pitch_position is not None and abs(frames[1].ball.pitch_position.x - 52) < 1e-6
+
+
+def test_ball_cannot_teleport_between_detections():
+    frames = [_frame(k) for k in range(3)]
+    frames[0].ball = BallObservation(pitch_position=PitchPosition(x=10, y=34))
+    frames[2].ball = BallObservation(pitch_position=PitchPosition(x=80, y=34))
+    assert fill_ball_gaps(frames, max_gap=1) == 0
+    assert frames[1].ball is None

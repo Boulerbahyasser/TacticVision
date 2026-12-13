@@ -3,14 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertTriangle, ArrowRight, CheckCircle2, Clapperboard, Cpu, FileVideo, Loader2, Ruler, Scissors, UploadCloud, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, Clapperboard, SlidersHorizontal, FileVideo, Loader2, Ruler, Scissors, UploadCloud, X } from "lucide-react";
 import type { HealthInfo, VideoRecord } from "@/types/api";
 import { api, ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress, Slider } from "@/components/ui/controls";
-import { CalibrationEditor } from "@/components/upload/calibration-editor";
 import { cn, formatBytes, formatTime } from "@/lib/utils";
 
 const ACCEPT = [".mp4", ".mov", ".webm"];
@@ -31,13 +30,12 @@ export function UploadFlow() {
   }, []);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-      <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl font-semibold tracking-tight">New analysis</h1>
-          <p className="mt-1 text-sm text-muted">Upload a short broadcast clip (15–60 s works best), calibrate the pitch, and run the computer-vision pipeline.</p>
         </div>
-        <Steps current={videoId ? 2 : 1} />
+        {videoId && <Link href="/upload" className="text-sm text-muted hover:text-fg">Change video</Link>}
       </div>
 
       {healthError && (
@@ -45,45 +43,17 @@ export function UploadFlow() {
           <AlertTriangle className="mt-0.5 size-4 shrink-0" />
           <div>
             <div className="font-medium">Analysis server unreachable</div>
-            <div className="text-danger/80">
-              {healthError} Start it with <code className="rounded bg-black/30 px-1">uvicorn app.main:app --port 8000</code> in <code>backend/</code>. Meanwhile you can explore the{" "}
-              <Link href="/analysis/demo" className="underline">
-                simulated demo
-              </Link>
-              .
-            </div>
+            <Link href="/analysis/demo" className="underline">Try the demo</Link>
           </div>
         </div>
       )}
 
       {videoId ? (
-        <ConfigureAndProcess videoId={videoId} health={health} onDone={(id) => router.push(`/analysis/${id}`)} />
+        <ConfigureAndProcess key={videoId} videoId={videoId} health={health} onDone={(id) => router.push(`/analysis/${id}`)} />
       ) : (
         <UploadStep health={health} onUploaded={(rec) => router.push(`/upload?video=${rec.id}`)} />
       )}
     </div>
-  );
-}
-
-function Steps({ current }: { current: number }) {
-  const steps = ["Upload", "Clip & calibrate", "Process"];
-  return (
-    <ol className="flex items-center gap-2 text-xs">
-      {steps.map((s, i) => (
-        <li key={s} className="flex items-center gap-2">
-          <span
-            className={cn(
-              "grid size-6 place-items-center rounded-full border font-mono text-[11px]",
-              i + 1 < current ? "border-primary bg-primary text-primary-fg" : i + 1 === current ? "border-primary text-primary" : "border-line text-subtle",
-            )}
-          >
-            {i + 1}
-          </span>
-          <span className={i + 1 <= current ? "text-fg" : "text-subtle"}>{s}</span>
-          {i < steps.length - 1 && <span className="mx-1 h-px w-6 bg-line" />}
-        </li>
-      ))}
-    </ol>
   );
 }
 
@@ -128,7 +98,7 @@ function UploadStep({ health, onUploaded }: { health: HealthInfo | null; onUploa
   };
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(300px,1fr)]">
       <Card>
         <CardContent className="p-4">
           {!preview ? (
@@ -153,8 +123,8 @@ function UploadStep({ health, onUploaded }: { health: HealthInfo | null; onUploa
                 <UploadCloud className="size-7" />
               </div>
               <div className="text-center">
-                <div className="font-medium">Drop a match clip here or click to browse</div>
-                <div className="mt-1 text-sm text-muted">MP4, MOV or WebM · up to {maxMb} MB · ideally 15–60 s</div>
+                <div className="font-medium">Drop a clip or browse files</div>
+                <div className="mt-1 text-sm text-muted">MP4, MOV or WebM · up to {maxMb} MB</div>
               </div>
             </button>
           ) : (
@@ -173,7 +143,7 @@ function UploadStep({ health, onUploaded }: { health: HealthInfo | null; onUploa
               </button>
             </div>
           )}
-          <input ref={inputRef} type="file" accept={ACCEPT.join(",") + ",video/*"} className="hidden" onChange={(e) => choose(e.target.files?.[0])} />
+          <input ref={inputRef} type="file" accept={ACCEPT.join(",") + ",video/*"} className="hidden" onChange={(e) => { choose(e.target.files?.[0]); e.target.value = ""; }} />
         </CardContent>
       </Card>
 
@@ -187,19 +157,18 @@ function UploadStep({ health, onUploaded }: { health: HealthInfo | null; onUploa
             <input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Build-up vs high press, 2nd half"
+              placeholder="Match title"
               className="mt-1.5 w-full rounded-lg border border-line-strong bg-bg/60 px-3 py-2 text-sm outline-none focus:border-primary/60"
             />
           </label>
-          <dl className="grid grid-cols-2 gap-3 text-sm">
+          <dl className="grid grid-cols-3 gap-2 text-sm">
             <Meta icon={FileVideo} label="File" value={file ? file.name : "—"} />
             <Meta icon={Ruler} label="Size" value={file ? formatBytes(file.size) : "—"} />
             <Meta icon={Clapperboard} label="Duration" value={duration ? formatTime(duration, true) : "—"} />
-            <Meta icon={Cpu} label="Device" value={health?.capabilities.device ?? "—"} />
           </dl>
           {duration !== null && duration > (health?.limits.max_clip_seconds ?? DEFAULT_MAX_CLIP) && (
             <p className="rounded-lg border border-warn/30 bg-warn/10 p-2.5 text-xs text-warn">
-              This video is longer than {health?.limits.max_clip_seconds ?? DEFAULT_MAX_CLIP} s. You will select a clip to analyse in the next step.
+              Trim to {health?.limits.max_clip_seconds ?? DEFAULT_MAX_CLIP} s after upload.
             </p>
           )}
           {error && <p className="rounded-lg border border-danger/30 bg-danger/10 p-2.5 text-xs text-danger">{error}</p>}
@@ -213,7 +182,7 @@ function UploadStep({ health, onUploaded }: { health: HealthInfo | null; onUploa
             </div>
           )}
           <Button className="w-full" size="lg" onClick={upload} disabled={!file || progress !== null}>
-            {progress !== null ? <Loader2 className="animate-spin" /> : <UploadCloud />} Upload & continue
+            {progress !== null ? <Loader2 className="animate-spin" /> : <UploadCloud />} Continue
           </Button>
         </CardContent>
       </Card>
@@ -242,7 +211,7 @@ function ConfigureAndProcess({ videoId, health, onDone }: { videoId: string; hea
   const [conf, setConf] = useState(0.3);
   const [starting, setStarting] = useState(false);
   const maxClip = health?.limits.max_clip_seconds ?? DEFAULT_MAX_CLIP;
-  const autoCalib = health?.capabilities.keypoint_calibrator === true;
+  const video = useRef<HTMLVideoElement>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -283,7 +252,22 @@ function ConfigureAndProcess({ videoId, health, onDone }: { videoId: string; hea
   const d = rec.metadata.duration;
   const clipLen = range[1] - range[0];
   const busy = status === "queued" || status === "processing";
-  const estFrames = Math.round((clipLen * rec.metadata.fps) / stride);
+  const locked = busy || starting;
+  const invalid = clipLen <= 0 || clipLen > maxClip + 1e-6;
+  const stream = api.streamUrl(rec.id);
+  const updateRange = ([a, b]: number[]) => {
+    b = Math.min(d, b);
+    const startMoved = a !== range[0];
+    if (b - a > maxClip) {
+      if (startMoved) b = a + maxClip;
+      else a = b - maxClip;
+    }
+    setRange([a, b]);
+    if (video.current) {
+      video.current.pause();
+      video.current.currentTime = startMoved ? a : Math.max(a, b - 0.05);
+    }
+  };
 
   const start = async () => {
     setStarting(true);
@@ -298,147 +282,102 @@ function ConfigureAndProcess({ videoId, health, onDone }: { videoId: string; hea
   };
 
   return (
-    <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Scissors className="size-4 text-accent" /> Clip selection
-          </CardTitle>
-          <span className="font-mono text-xs text-muted">
-            {rec.title} · {formatTime(d, true)} · {rec.metadata.width}×{rec.metadata.height} · {rec.metadata.fps} fps
-          </span>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <Slider
-            min={0}
-            max={d}
-            step={0.1}
-            minStepsBetweenThumbs={10}
-            value={range}
-            disabled={busy}
-            onValueChange={(v) => {
-              let [a, b] = v as [number, number];
-              if (b - a > maxClip) {
-                if (a !== range[0]) b = a + maxClip;
-                else a = b - maxClip;
-              }
-              setRange([Math.max(0, a), Math.min(d, b)]);
-            }}
-          />
-          <div className="flex flex-wrap items-center justify-between gap-4 text-sm">
-            <div className="font-mono text-xs text-muted">
-              {formatTime(range[0], true)} → {formatTime(range[1], true)} · <span className={clipLen > maxClip ? "text-danger" : "text-fg"}>{clipLen.toFixed(1)} s</span> (max {maxClip} s)
-            </div>
-            <div className="flex flex-wrap items-center gap-4">
-              <label className="flex items-center gap-2 text-xs text-muted">
-                Analyse every
-                <select
-                  value={stride}
-                  disabled={busy}
-                  onChange={(e) => setStride(Number(e.target.value))}
-                  className="rounded-md border border-line-strong bg-bg px-2 py-1 text-fg"
-                >
-                  {[1, 2, 3, 4, 5].map((s) => (
-                    <option key={s} value={s}>
-                      {s === 1 ? "frame" : `${s} frames`}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex items-center gap-2 text-xs text-muted">
-                Detection confidence
-                <input type="range" min={0.1} max={0.8} step={0.05} value={conf} disabled={busy} onChange={(e) => setConf(Number(e.target.value))} className="accent-[#22C55E]" />
-                <span className="w-8 font-mono text-fg">{conf.toFixed(2)}</span>
-              </label>
-            </div>
+    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <Card className="min-w-0 overflow-hidden">
+        <video
+          ref={video} src={stream} controls playsInline preload="auto"
+          className="aspect-video max-h-[52vh] w-full bg-black object-contain"
+          aria-label="Clip preview"
+          onLoadedMetadata={e => { e.currentTarget.currentTime = range[0]; }}
+          onPlay={e => {
+            const v = e.currentTarget;
+            if (v.currentTime < range[0] || v.currentTime >= range[1] - 0.06) v.currentTime = range[0];
+          }}
+          onTimeUpdate={e => {
+            const v = e.currentTarget;
+            if (!v.paused && v.currentTime >= range[1]) {
+              v.pause();
+              v.currentTime = range[1];
+            }
+          }}
+        />
+        <CardContent className="space-y-3 p-5">
+          <div className="flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-sm font-medium"><Scissors className="size-4 text-primary"/>Trim clip</h2>
+            <button type="button" className="text-xs text-muted hover:text-fg disabled:opacity-40" disabled={locked}
+              onClick={() => {
+                setRange([0, Math.min(d, maxClip, 30)]);
+                if (video.current) {
+                  video.current.pause();
+                  video.current.currentTime = 0;
+                }
+              }}>Reset</button>
           </div>
-          <p className="text-xs text-subtle">
-            ≈ {estFrames} frames to analyse on <span className="text-muted">{health?.capabilities.device ?? "CPU"}</span>
-            {health?.capabilities.device === "cpu" && " — CPU inference is slow (roughly 0.1–0.4 s per frame); a stride of 2–3 is a good trade-off."}
-          </p>
+          <Slider min={0} max={d} step={0.01} minStepsBetweenThumbs={Math.min(100, Math.floor(d * 100))}
+            value={range} disabled={locked} onValueChange={updateRange} aria-label="Clip range" />
+          <div className="flex justify-between font-mono text-xs text-muted">
+            <span>{formatTime(range[0], true)}</span>
+            <span>{formatTime(range[1], true)}</span>
+          </div>
         </CardContent>
       </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Ruler className="size-4 text-primary" /> Pitch calibration
-          </CardTitle>
-          <Badge variant={rec.calibration.length ? "success" : autoCalib ? "info" : "warn"}>
-            {rec.calibration.length ? `${rec.calibration.length} anchor(s)` : autoCalib ? "automatic (AI model)" : "required for 2D positions"}
-          </Badge>
-        </CardHeader>
-        <CardContent>
-          <p className="mb-4 text-sm text-muted">
-            Select a landmark on the mini-pitch, then click the same point in the frame. With ≥ 4 points a homography is fitted and the pitch lines are
-            drawn over the frame so you can check the fit. During analysis the calibration follows camera pans/zooms via optical flow and is corrected
-            against the detected pitch lines; frames where this fails are marked uncalibrated rather than guessed.
-          </p>
-          {autoCalib && (
-            <p className="mb-4 rounded-lg border border-accent/30 bg-accent/10 px-3 py-2 text-sm text-accent">
-              Automatic calibration is on: a pitch-keypoint model finds the pitch landmarks by itself, so you can start the analysis without clicking.
-              Manual points are optional and always take priority — add some if the 2D positions look wrong; the model then only fills the frames
-              your calibration does not reach.
-            </p>
+      <Card className="min-w-0">
+        <CardContent className="space-y-5 p-5">
+          <div>
+            <h2 className="truncate font-display text-lg font-semibold" title={rec.title}>{rec.title}</h2>
+            <p className="mt-1 text-xs text-muted">{rec.metadata.width} &times; {rec.metadata.height} &middot; {Math.round(rec.metadata.fps)} fps</p>
+          </div>
+          <div className="flex items-center justify-between border-y border-line py-4 text-sm">
+            <span className="text-muted">Selected clip</span>
+            <Badge variant={invalid ? "warn" : "success"}>{clipLen.toFixed(2)} s</Badge>
+          </div>
+          <details className="group text-sm">
+            <summary className="flex cursor-pointer list-none items-center gap-2 text-muted hover:text-fg">
+              <SlidersHorizontal className="size-4" /> Advanced
+              <span className="ml-auto group-open:rotate-90"><ArrowRight className="size-4"/></span>
+            </summary>
+            <label className="mt-4 flex items-center justify-between gap-2 text-xs">
+              Sample every
+              <select value={stride} disabled={locked} onChange={e => setStride(Number(e.target.value))}
+                className="rounded-lg border border-line-strong bg-bg px-2 py-1.5">
+                {[1,2,3,4,5].map(n => <option key={n} value={n}>{n} {n === 1 ? "frame" : "frames"}</option>)}
+              </select>
+            </label>
+            <label className="mt-4 block text-xs">
+              Detection confidence <span className="float-right">{Math.round(conf * 100)}%</span>
+              <input type="range" min={0.1} max={0.8} step={0.05} value={conf} disabled={locked}
+                onChange={e => setConf(Number(e.target.value))} className="mt-2 w-full accent-green-500" />
+            </label>
+          </details>
+          {health && !health.capabilities.keypoint_calibrator && !rec.calibration.length && !busy && status !== "completed" &&
+            <p className="text-xs text-warn">Tracking only. 2D pitch unavailable.</p>}
+          <div aria-live="polite">
+            <ProcessingStatus rec={rec} />
+            {error && <p className="text-xs text-danger">{error}</p>}
+          </div>
+          {busy ? (
+            <Button className="w-full" variant="danger" onClick={() => void api.cancel(rec.id).then(refresh).catch(e => setError(e.message))}>
+              <X /> Cancel
+            </Button>
+          ) : status === "completed" ? (
+            <div className="grid gap-2">
+              <Button onClick={() => onDone(rec.id)}>Open workspace <ArrowRight /></Button>
+              <Button variant="secondary" onClick={start} disabled={locked || invalid}>Run again</Button>
+            </div>
+          ) : (
+            <Button className="w-full" size="lg" onClick={start} disabled={locked || invalid}>
+              {starting && <Loader2 className="animate-spin" />} Start analysis <ArrowRight />
+            </Button>
           )}
-          <CalibrationEditor
-            videoSrc={api.streamUrl(rec.id)}
-            videoSize={{ width: rec.metadata.width, height: rec.metadata.height }}
-            anchors={rec.calibration}
-            initialTime={range[0]}
-            onSave={async (t, pts) => setRec(await api.setCalibration(rec.id, t, pts))}
-            onClear={async () => setRec(await api.clearCalibration(rec.id))}
-          />
-        </CardContent>
-      </Card>
-
-      <Card className={cn(busy && "glow-primary")}>
-        <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0 flex-1">
-            <ProcessingStatus rec={rec} autoCalib={autoCalib} />
-            {error && <p className="mt-2 text-xs text-danger">{error}</p>}
-          </div>
-          <div className="flex shrink-0 gap-2">
-            {busy ? (
-              <Button variant="danger" onClick={() => void api.cancel(rec.id).then(refresh)}>
-                <X /> Cancel
-              </Button>
-            ) : status === "completed" ? (
-              <>
-                <Button variant="secondary" onClick={start} disabled={starting}>
-                  Re-run
-                </Button>
-                <Button onClick={() => onDone(rec.id)}>
-                  Open workspace <ArrowRight />
-                </Button>
-              </>
-            ) : (
-              <Button size="lg" onClick={start} disabled={starting || clipLen <= 0 || clipLen > maxClip}>
-                {starting ? <Loader2 className="animate-spin" /> : <Cpu />} Start AI analysis
-              </Button>
-            )}
-          </div>
         </CardContent>
       </Card>
     </div>
   );
 }
 
-function ProcessingStatus({ rec, autoCalib }: { rec: VideoRecord; autoCalib: boolean }) {
+function ProcessingStatus({ rec }: { rec: VideoRecord }) {
   const j = rec.job;
-  if (j.status === "uploaded")
-    return (
-      <div>
-        <div className="font-medium">Ready to analyse</div>
-        <div className="text-sm text-muted">{rec.calibration.length
-            ? autoCalib
-              ? "Manual calibration set (the AI model fills the frames it does not reach)."
-              : "Calibration set."
-            : autoCalib
-              ? "Automatic calibration (AI model) — no manual points needed."
-              : "No calibration yet — players will be detected and tracked, but not placed on the pitch."}</div>
-      </div>
-    );
+  if (j.status === "uploaded") return null;
   if (j.status === "failed")
     return (
       <div className="flex items-start gap-2 text-danger">
@@ -455,7 +394,6 @@ function ProcessingStatus({ rec, autoCalib }: { rec: VideoRecord; autoCalib: boo
         <CheckCircle2 className="size-5" />
         <div>
           <div className="font-medium">Analysis complete</div>
-          <div className="text-sm text-muted">Open the workspace to explore the synchronized tactical view.</div>
         </div>
       </div>
     );

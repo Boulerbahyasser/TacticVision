@@ -32,8 +32,18 @@ ARG DETECTOR_MODEL=yolo11s.pt
 ARG BALL_MODEL=yolo11m.pt
 RUN python -c "from ultralytics import YOLO; YOLO('${DETECTOR_MODEL}'); YOLO('${BALL_MODEL}')"
 
+# Opt in for a private deployment without a host-mounted models directory.
+ARG INCLUDE_PITCH_MODEL=false
+COPY scripts/install_pitch_model.py ./scripts/install_pitch_model.py
+ENV TACTIVISION_PITCH_KEYPOINT_MODEL=/opt/tactivision/pitch-keypoints.pt \
+    TACTIVISION_PITCH_KEYPOINT_CONFIG=/app/app/vision/calibration/keypoint_maps/soccana29.json
+RUN if [ "$INCLUDE_PITCH_MODEL" = "true" ]; then \
+      python scripts/install_pitch_model.py "$TACTIVISION_PITCH_KEYPOINT_MODEL"; \
+    fi
+
 COPY app ./app
 COPY scripts ./scripts
+RUN test -s "$TACTIVISION_PITCH_KEYPOINT_CONFIG"
 
 RUN useradd --create-home --uid 1000 app \
  && mkdir -p /data /tmp/ultralytics \

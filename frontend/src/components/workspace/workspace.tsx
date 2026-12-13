@@ -19,6 +19,7 @@ import { pauseVideo, playVideo, seekVideo, togglePlay } from "@/lib/media";
 import { FrameBus } from "./frame-bus";
 import { VideoPanel } from "./video-panel";
 import { TacticalPitch, type TacticalPitchHandle } from "./tactical-pitch";
+import { WhatIf } from "./what-if";
 import { Timeline } from "./timeline";
 import { TacticalSidebar } from "./tactical-sidebar";
 import { PresentationControls, PresentationHeader, usePresentation } from "./presentation";
@@ -50,6 +51,7 @@ function saveLocal(key: string, value: unknown) {
 }
 
 export function Workspace({ data, videoSrc, title, onTeamOverride }: Props) {
+  const [review,setReview]=useState<number|null>(null);
   const isDemo = data.source === "demo";
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const engine = useSyncEngine(video);
@@ -121,7 +123,7 @@ export function Workspace({ data, videoSrc, title, onTeamOverride }: Props) {
   // keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!video || presenting) return; // presentation mode has its own keys
+      if (!video || presenting || review!==null) return; // presentation mode has its own keys
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement)?.isContentEditable) return;
       if (e.key === " " || e.key === "k") {
@@ -139,7 +141,7 @@ export function Workspace({ data, videoSrc, title, onTeamOverride }: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [video, presenting, data.fps, data.duration]);
+  }, [video, presenting, review, data.fps, data.duration]);
 
   const addAnnotation = useCallback(
     (a: Omit<Annotation, "id" | "t">) => updateBoard((b) => ({ ...b, annotations: [...b.annotations, { ...a, id: crypto.randomUUID(), t: video?.currentTime ?? 0 }] })),
@@ -207,6 +209,11 @@ export function Workspace({ data, videoSrc, title, onTeamOverride }: Props) {
           </Badge>
         </div>
         <div className="flex items-center gap-2">
+          <Button size="sm" disabled={!video || !!recording || !data.frames.length} onClick={()=>{
+            pauseVideo(video);
+            setReview(video?.currentTime ?? 0);
+          }}>What If?</Button>
+          {review!==null && <WhatIf data={data} colors={settings.teamColors} overrides={overrides} select={selectedTrack ?? undefined} time={review} seek={seek} close={()=>setReview(null)}/>}
           {recording && (
             <Button size="sm" variant="danger" onClick={() => recording.stop()}>
               <span className="size-2 animate-pulse rounded-full bg-danger" /> <Square className="fill-current" /> Stop recording

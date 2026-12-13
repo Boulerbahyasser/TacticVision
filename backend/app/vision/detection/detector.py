@@ -108,7 +108,7 @@ class YoloDetector:
         log.info("Detector %s on %s, classes=%s", self.name, self.device, self.class_map)
 
     def detect(self, frame: np.ndarray) -> list[Detection]:
-        main_classes = [k for k, v in self.class_map.items() if not (self.ball_model and v == "ball")]
+        main_classes = list(self.class_map)
         res = self.model.predict(
             frame,
             imgsz=self.imgsz,

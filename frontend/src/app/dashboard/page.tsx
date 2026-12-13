@@ -79,7 +79,6 @@ function Dashboard() {
         <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="font-display text-3xl font-semibold tracking-tight">Dashboard</h1>
-            <p className="mt-1 text-sm text-muted">Your uploaded clips, processing jobs and tactical analyses.</p>
           </div>
           <div className="flex gap-2">
             <Button variant="ghost" size="icon" onClick={() => void load()} aria-label="Refresh">
@@ -177,7 +176,7 @@ function DemoCard() {
               <FlaskConical /> Simulated
             </Badge>
           </div>
-          <p className="text-xs text-muted">Synthetic match with full synchronized workspace. No AI models or backend required.</p>
+          <p className="text-xs text-muted">Explore a simulated match.</p>
         </div>
       </Link>
     </Card>
@@ -224,7 +223,6 @@ function VideoCard({ v, onDelete }: { v: VideoRecord; onDelete: () => void }) {
         <div className="flex items-center justify-between">
           <div className="font-mono text-[11px] text-subtle">
             {v.metadata.width}×{v.metadata.height} · {v.metadata.fps}fps · {formatBytes(v.metadata.size_bytes)}
-            {v.calibration.length > 0 && ` · ${v.calibration.length} calib.`}
           </div>
           <div className="flex gap-1">
             <Button asChild size="icon-sm" variant="ghost" aria-label="Configure">
